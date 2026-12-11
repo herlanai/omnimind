@@ -1,0 +1,7 @@
+.DS_Store
+/build/
+/app/web/
+/ui/node_modules/
+/ui/dist/
+/ui/.tanstack/
+/ui/src/lib/omniweb.gen.ts

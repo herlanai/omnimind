@@ -1,0 +1,13 @@
+{
+  "name": "omnimind",
+  "version": "0.1.9",
+  "private": true,
+  "scripts": {
+    "build:web": "bash scripts/build-web.sh",
+    "build": "npm run build:web && mkdir -p build && go build -o build/omnimind ./app",
+    "start": "./build/omnimind",
+    "preview": "./build/omnimind -preview",
+    "package": "npm run build:web && mkdir -p build && bash scripts/package-macos.sh",
+    "package:dmg": "npm run build:web && mkdir -p build && bash scripts/package-macos.sh --dmg"
+  }
+}
