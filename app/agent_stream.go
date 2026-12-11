@@ -123,15 +123,15 @@ func (s *agentText) accept(event agentEvent) error {
 	return nil
 }
 
-func invokeAgent(ctx context.Context, id, binary, dir string, paths []string, prompt string, emit func(agentUpdate)) (string, error) {
+func invokeAgent(ctx context.Context, id, binary, dir string, paths []string, prompt string, choice ModelChoice, emit func(agentUpdate)) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 	stream := &agentText{emit: emit}
 	var err error
 	if id == "codex" {
-		err = streamCodex(ctx, cancel, binary, dir, paths, prompt, stream, nil)
+		err = streamCodex(ctx, cancel, binary, dir, paths, prompt, choice, stream, nil)
 	} else {
-		err = streamPrintAgent(ctx, cancel, id, binary, dir, paths, prompt, stream)
+		err = streamPrintAgent(ctx, cancel, id, binary, dir, paths, prompt, choice, stream)
 	}
 	if ctx.Err() == context.DeadlineExceeded {
 		return "", errors.New("智能体响应超时（3 分钟）")
@@ -146,7 +146,7 @@ func invokeAgent(ctx context.Context, id, binary, dir string, paths []string, pr
 	return text, nil
 }
 
-func streamPrintAgent(ctx context.Context, cancel context.CancelFunc, id, binary, dir string, paths []string, prompt string, stream *agentText) error {
+func streamPrintAgent(ctx context.Context, cancel context.CancelFunc, id, binary, dir string, paths []string, prompt string, choice ModelChoice, stream *agentText) error {
 	var args []string
 	switch id {
 	case "claude", "codebuddy":
@@ -155,7 +155,20 @@ func streamPrintAgent(ctx context.Context, cancel context.CancelFunc, id, binary
 			args = append(args, "--no-session-persistence")
 		}
 	case "pi":
-		args = []string{"-p", "--mode", "json", "--no-session", "--no-tools", "--no-extensions", "--no-skills", "--", prompt}
+		args = []string{"-p", "--mode", "json", "--no-session", "--no-tools", "--no-extensions", "--no-skills"}
+	}
+	if choice.Model != "" {
+		args = append(args, "--model", choice.Model)
+	}
+	if choice.Effort != "" {
+		flag := "--effort"
+		if id == "pi" {
+			flag = "--thinking"
+		}
+		args = append(args, flag, choice.Effort)
+	}
+	if id == "pi" {
+		args = append(args, "--", prompt)
 	}
 	cmd := agentCommand(ctx, binary, dir, paths, args...)
 	if id != "pi" {

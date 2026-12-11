@@ -15,6 +15,8 @@ export type Message = {
   role: 'user' | 'assistant'
   text: string
   agent?: string
+  model?: string
+  effort?: string
   proposal?: string
   base?: string
   target?: 'article' | 'selection' | 'slide' | 'deck'
@@ -33,7 +35,7 @@ export type Doc = {
   updated: string
 }
 export type Project = { id: string; name: string; documents: Doc[] }
-export type Agent = { id: string; name: string; available: boolean }
+export type Agent = { id: string; name: string; editor?: boolean; available: boolean }
 export type Workbench = { projects: Project[]; agents: Agent[]; desktop: boolean; topInset: number; sidebarOffset: number }
 
 export const themes = [

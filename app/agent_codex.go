@@ -31,7 +31,7 @@ type codexFrame struct {
 	} `json:"params"`
 }
 
-func streamCodex(ctx context.Context, cancel context.CancelFunc, binary, dir string, paths []string, prompt string, stream *agentText, onImage func(codexItem) error) error {
+func streamCodex(ctx context.Context, cancel context.CancelFunc, binary, dir string, paths []string, prompt string, choice ModelChoice, stream *agentText, onImage func(codexItem) error) error {
 	cmd := agentCommand(ctx, binary, dir, paths, "app-server")
 	stderr := &limitedBuffer{limit: 4000}
 	cmd.Stderr = stderr
@@ -90,9 +90,16 @@ func streamCodex(ctx context.Context, cancel context.CancelFunc, binary, dir str
 				if frame.Result.Thread.ID == "" {
 					return errors.New("Codex 未返回会话 ID")
 				}
-				err = send(2, "turn/start", map[string]any{
+				turn := map[string]any{
 					"threadId": frame.Result.Thread.ID, "input": []map[string]string{{"type": "text", "text": prompt}},
-				})
+				}
+				if choice.Model != "" {
+					turn["model"] = choice.Model
+				}
+				if choice.Effort != "" {
+					turn["effort"] = choice.Effort
+				}
+				err = send(2, "turn/start", turn)
 			case frame.Method == "item/agentMessage/delta":
 				err = stream.update(frame.Params.Delta, false)
 			case frame.Method == "item/completed" && frame.Params.Item.Type == "imageGeneration" && onImage != nil:

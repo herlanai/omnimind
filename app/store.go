@@ -32,6 +32,7 @@ type Slide struct {
 }
 
 type Message struct {
+	ModelChoice
 	ID       string `json:"id"`
 	Role     string `json:"role"`
 	Text     string `json:"text"`

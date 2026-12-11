@@ -30,7 +30,7 @@ printf '%s\n' '{"type":"result","is_error":false,"result":"# 标题\n\n**正文*
 		t.Fatal(err)
 	}
 	var updates []agentUpdate
-	text, err := invokeAgent(context.Background(), "codebuddy", binary, dir, []string{dir}, "测试", func(update agentUpdate) {
+	text, err := invokeAgent(context.Background(), "codebuddy", binary, dir, []string{dir}, "测试", ModelChoice{}, func(update agentUpdate) {
 		updates = append(updates, update)
 	})
 	if err != nil {
@@ -58,5 +58,45 @@ func TestPiStreamsTextAndUsesFinalSnapshot(t *testing.T) {
 	}
 	if !reflect.DeepEqual(updates, []agentUpdate{{Text: "旧"}, {Text: "新", Replace: true}}) {
 		t.Fatalf("updates %+v", updates)
+	}
+}
+
+func TestModelChoiceReachesAgent(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses shell fixtures")
+	}
+	fixtures := map[string]string{
+		"codebuddy": `case " $* " in
+ *" --model demo --effort high "*) echo '{"type":"result","result":"ok"}' ;;
+ *) exit 2 ;;
+esac`,
+		"pi": `case " $* " in
+ *" --model demo --thinking high -- test "*) echo '{"type":"result","result":"ok"}' ;;
+ *) exit 2 ;;
+esac`,
+		"codex": `read -r init
+echo '{"id":0,"result":{}}'
+read -r initialized
+read -r thread
+echo '{"id":1,"result":{"thread":{"id":"test"}}}'
+read -r turn
+case "$turn" in
+ *'"effort":"high"'*'"model":"demo"'*) echo '{"method":"item/agentMessage/delta","params":{"delta":"ok"}}' ;;
+ *) exit 2 ;;
+esac
+echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}'`,
+	}
+	for id, fixture := range fixtures {
+		t.Run(id, func(t *testing.T) {
+			dir := t.TempDir()
+			binary := filepath.Join(dir, id)
+			if err := os.WriteFile(binary, []byte("#!/bin/sh\n"+fixture+"\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			text, err := invokeAgent(context.Background(), id, binary, dir, []string{dir}, "test", ModelChoice{Model: "demo", Effort: "high"}, func(agentUpdate) {})
+			if err != nil || text != "ok" {
+				t.Fatalf("reply %q, error %v", text, err)
+			}
+		})
 	}
 }

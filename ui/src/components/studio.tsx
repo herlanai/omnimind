@@ -1,3 +1,4 @@
+import { preference, remember } from './model-controls'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import {
   ArrowDownToLine, ArrowRight, Check, ChevronDown, ChevronRight, CloudOff, ExternalLink,
@@ -29,8 +30,13 @@ function errorMessage(error: unknown) { return error instanceof Error ? error.me
 
 export function Studio() {
   const [data, setData] = useState<Workbench>()
+  const [preferredAgent, setPreferredAgent] = useState(() => preference('agent'))
+  const defaultAgent = data?.agents.find(item => item.available && item.id === preferredAgent)
+    ?? data?.agents.find(item => item.available)
   const [initialError, setInitialError] = useState('')
   const [current, setCurrent] = useState<Selection>({ project: '', doc: '' })
+  const activeDocument = useRef(current.doc)
+  activeDocument.current = current.doc
   const [sidebar, setSidebar] = useState(true)
   const [showMedia, setShowMedia] = useState(false)
   const [mediaRefresh, setMediaRefresh] = useState(0)
@@ -274,10 +280,10 @@ export function Studio() {
     const key = { project: project.id, id: doc.id }
     try {
       const target = doc.kind === 'slides' ? (ask.scope === 'deck' ? 'deck' : 'slide') : selection && ask.mode === 'edit' ? 'selection' : 'article'
-      const revision: Revision | undefined = ask.mode !== 'chat' ? {
+      const revision: Revision = {
         id: 'stream', live: true, target, slide: slideIndex, text: '',
         base: target === 'selection' ? selection : revisionBase(doc, target, slideIndex),
-      } : undefined
+      }
       setPending({ project: project.id, doc: doc.id, ask, text: '', revision })
       await saveQueue.flush(doc.id)
       await rpc('agent.run', { ...key, ...ask, selection, slide: slideIndex })
@@ -290,7 +296,7 @@ export function Studio() {
           job.reply.user, job.reply.assistant],
       }))
       if (ask.mode === 'image') setMediaRefresh((value) => value + 1)
-      if (job.reply.assistant.status === 'pending') setSelectedRevision(job.reply.assistant.id)
+      if (job.reply.assistant.status === 'pending') await resolve(job.reply.assistant.id, true)
       if (job.reply.assistant.status === 'error') notify(job.reply.assistant.text)
     } catch (error) { notify(errorMessage(error)) }
     finally { setPending(undefined); setStopping(false) }
@@ -314,8 +320,8 @@ export function Studio() {
         const messages = old.messages.map((item) => next.messages.find((value) => value.id === item.id) || item)
         return { ...old, body: next.body, slides: next.slides, updated: next.updated, messages }
       })
-      setSelectedRevision(undefined)
-      if (apply && current.doc === doc.id) {
+      if (activeDocument.current === doc.id) setSelectedRevision(undefined)
+      if (apply && activeDocument.current === doc.id) {
         setSelection('')
         if (doc.kind === 'slides') setSlideIndex((index) => Math.max(0, Math.min(index, next.slides.length - 1)))
       }
@@ -390,7 +396,7 @@ export function Studio() {
     .filter((d) => `${d.title} ${p.name} ${d.body} ${d.slides.map((page) => page.title + page.body).join(' ')}`.toLowerCase().includes(search.trim().toLowerCase()))
     .map((d) => ({ project: p, doc: d }))).slice(0, 30)
   const modalTitles: Record<ModalName, string> = {
-    create: '新建作品', project: '新建项目', search: '搜索作品', theme: '选择版式', export: '导出作品', settings: '本地智能体', versions: '版本历史',
+    create: '新建作品', project: '新建项目', search: '搜索作品', theme: '选择版式', export: '导出作品', settings: '智能体设置', versions: '版本历史',
   }
 
   return <div className={`studio ${data.desktop ? 'native-window' : ''} ${sidebar ? '' : 'sidebar-hidden'} ${assistant ? 'with-assistant' : ''}`}
@@ -439,7 +445,7 @@ export function Studio() {
         </div>}
       </div>
       <div className="sidebar-footer">
-        <button type="button" onClick={() => setModal('settings')}><Settings2 size={16} /> 本地智能体</button>
+        <button type="button" onClick={() => setModal('settings')}><Settings2 size={16} /> 智能体设置</button>
       </div>
     </aside>}
     <main className="main-panel">
@@ -473,7 +479,7 @@ export function Studio() {
           : status?.state === 'saving' ? <><LoaderCircle size={14} className="spinning" /> 保存中</> : <><Check size={14} /> 已保存到本机</>}</div>
       </footer>
     </main>
-    {assistant && <Assistant doc={doc} agents={data.agents} selection={selection} slide={slideIndex} pending={pending?.doc === doc?.id ? pending : undefined} stopping={stopping}
+    {assistant && <Assistant defaultAgent={defaultAgent} doc={doc} agents={data.agents} selection={selection} slide={slideIndex} pending={pending?.doc === doc?.id ? pending : undefined} stopping={stopping}
       busy={!!pending || resolving} reviewing={resolving} onSend={send} onStop={stop} onResolve={resolve}
       hasEarlier={!!doc && !!conversations[doc.id]?.more} loadingHistory={!!doc && !!conversations[doc.id]?.loading}
       onEarlier={() => { if (doc && project) void loadConversation(project.id, doc.id, doc.messages[0]?.id) }}
@@ -520,7 +526,19 @@ export function Studio() {
       </div>}
       {modal === 'settings' && <div className="modal-content">
         <p className="modal-note">安装并登录 CLI 后，回到这里刷新检测。作品内容会通过所选 CLI 发送到已配置的模型服务。</p>
-        <div className="agent-list">{data.agents.map((item) => <div key={item.id}><strong>{item.name}</strong><span><i className={`agent-dot ${item.available ? 'online' : ''}`} />{item.available ? '已检测到' : '未检测到'}</span></div>)}</div>
+        <fieldset className="agent-list">
+          <legend>默认智能体</legend>
+          {data.agents.map(item => <label key={item.id}>
+            <input type="radio" name="default-agent" value={item.id} disabled={!item.available}
+              checked={defaultAgent?.id === item.id} onChange={() => {
+                setPreferredAgent(item.id)
+                remember('agent', item.id)
+              }} />
+            <strong>{item.name}</strong>
+            <span><i className={`agent-dot ${item.available ? 'online' : ''}`} />
+              {item.available ? '已检测到' : item.editor ? '仅安装编辑器' : '未检测到'}</span>
+          </label>)}
+        </fieldset>
         <Button variant="outline" onClick={refreshAgents}>重新检测</Button>
       </div>}
     </Dialog>}
