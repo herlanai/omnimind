@@ -16,7 +16,7 @@ import { PresentationPlayer } from './presentation'
 import { RevisionCanvas } from './revision-canvas'
 import { VersionHistory } from './versions'
 import { Assistant, type Ask } from './assistant'
-import { articleHTML, copyArticle, exportDoc } from '@/lib/export'
+import { articleHTML, copyArticle, exportDoc, stagedRequest } from '@/lib/export'
 import { liveProposal, watchAgent } from '@/lib/agent'
 import { revisionBase, type Revision } from '@/lib/revision'
 import { docTitle, DraftQueue, rpc, themes, type Agent, type Doc, type Kind, type Message, type Project, type Workbench } from '@/lib/studio'
@@ -286,7 +286,7 @@ export function Studio() {
       }
       setPending({ project: project.id, doc: doc.id, ask, text: '', revision })
       await saveQueue.flush(doc.id)
-      await rpc('agent.run', { ...key, ...ask, selection, slide: slideIndex })
+      await stagedRequest('agent.run', { ...key, ...ask, selection, slide: slideIndex })
       const read = () => watchAgent(key, (frame) => setPending((current) => current?.doc === doc.id
         ? { ...current, text: frame.replace ? frame.text : current.text + frame.text } : current))
       const job = await read().catch(read)
@@ -295,7 +295,7 @@ export function Studio() {
         ...d, messages: [...d.messages.filter((message) => message.id !== job.reply.user.id && message.id !== job.reply.assistant.id),
           job.reply.user, job.reply.assistant],
       }))
-      if (ask.mode === 'image') setMediaRefresh((value) => value + 1)
+      if (job.reply.assistant.proposal?.includes('/generated-media/')) setMediaRefresh((value) => value + 1)
       if (job.reply.assistant.status === 'pending') await resolve(job.reply.assistant.id, true)
       if (job.reply.assistant.status === 'error') notify(job.reply.assistant.text)
     } catch (error) { notify(errorMessage(error)) }

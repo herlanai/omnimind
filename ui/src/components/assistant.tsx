@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDownRight, ArrowUp, Check, ImagePlus, FileText, PanelRightClose, PenLine, Presentation, Sparkles, Square, X } from 'lucide-react'
+import { ArrowDownRight, ArrowUp, Check, Paperclip, FileText, PanelRightClose, PenLine, Presentation, Sparkles, Square, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { effortLabels, ModelControls, useModelChoice, type ModelChoice } from './model-controls'
+import { acceptedFiles, parseAttachment, type Attachment } from '@/lib/attachments'
 import { ArticleBrowser, type ArticlePage } from './article-browser'
 import { docTitle, type Agent, type Doc, type Message } from '@/lib/studio'
 import { liveProposal } from '@/lib/agent'
 import { markdownHTML } from '@/lib/markdown'
 
-export type Ask = ModelChoice & { prompt: string; reference?: string; agent: string; mode: 'edit' | 'image'; scope?: 'slide' | 'deck' }
+export type Ask = ModelChoice & { prompt: string; reference?: string; agent: string; mode: 'edit'; attachments: Attachment[]; scope?: 'slide' | 'deck' }
 type Props = {
   doc: Doc | undefined
   agents: Agent[]
@@ -57,17 +58,46 @@ function Revision({ message, locked, onResolve, onReview }: { message: Message; 
 
 export function Assistant({ doc, agents, defaultAgent, selection, slide, pending, stopping, busy, reviewing, onSend, onStop, onResolve, hasEarlier, loadingHistory, onEarlier, onReview, onClose, onSettings, onClearSelection }: Props) {
   const [tab, setTab] = useState<'chat' | 'revisions' | 'browser'>('chat')
-  const [mode, setMode] = useState<Ask['mode']>('edit')
+  const [attachments, setAttachments] = useState<Attachment[]>([])
+  const [fileError, setFileError] = useState('')
+  const [parsing, setParsing] = useState(false)
+  const picker = useRef<HTMLInputElement>(null)
+  const batch = useRef(0)
+
+  async function attach(files: File[]) {
+    if (parsing || !doc || !files.length) return
+    if (files.length + attachments.length > 5) return setFileError('每次最多添加 5 个附件')
+    const token = ++batch.current
+    setParsing(true)
+    setFileError('')
+    try {
+      const next = [...attachments]
+      for (const file of files) next.push(await parseAttachment(file))
+      if (token !== batch.current) return
+      if (new Blob([JSON.stringify(next)]).size > 1800000) throw new Error('附件总量过大，请分批发送')
+      if (new Blob(next.map(item => item.text || '')).size > 84000) throw new Error('文字过长，请分批发送')
+      setAttachments(next)
+    } catch (error) {
+      if (token === batch.current) setFileError(error instanceof Error ? error.message : '附件解析失败')
+    } finally {
+      if (token === batch.current) setParsing(false)
+    }
+  }
+  useEffect(() => {
+    batch.current++
+    setAttachments([])
+    setFileError('')
+    setParsing(false)
+  }, [doc?.id])
   const [scope, setScope] = useState<'slide' | 'deck'>('slide')
   const [input, setInput] = useState('')
   const thread = useRef<HTMLDivElement>(null)
   const followThread = useRef(true)
   const composer = useRef<HTMLTextAreaElement>(null)
   const draft = pending?.ask.mode === 'edit' ? liveProposal(pending.text) : pending?.text
-  const codex = agents.find((item) => item.id === 'codex' && item.available)
-  const agent = mode === 'image' ? codex : defaultAgent
+  const agent = defaultAgent
   const settings = useModelChoice(agent?.id || '')
-  const canSend = !!doc && !!agent && !busy && !!input.trim() && settings.valid && !settings.loading
+  const canSend = !!doc && !!agent && !busy && !parsing && !!input.trim() && settings.valid && !settings.loading
   const revisions = doc?.messages.filter((item) => item.proposal) ?? []
   const pendingCount = revisions.filter((item) => item.status === 'pending').length
   const suggestions = doc?.kind === 'slides'
@@ -78,7 +108,7 @@ export function Assistant({ doc, agents, defaultAgent, selection, slide, pending
        { title: '精简全文', prompt: '精简正文，删除重复表达，保留关键事实和观点。' }]
   const [reference, setReference] = useState<ArticlePage>()
   const link = input.match(/https?:\/\/[^\s，。！？、；）)】]+/i)?.[0] || ''
-  useEffect(() => { setReference(undefined); setInput(''); setMode('edit'); setScope('slide'); setTab('chat') }, [doc?.id])
+  useEffect(() => { setReference(undefined); setInput(''); setScope('slide'); setTab('chat') }, [doc?.id])
   useEffect(() => {
     if (tab !== 'chat' || !thread.current || !followThread.current) return
     thread.current.scrollTop = thread.current.scrollHeight
@@ -90,9 +120,11 @@ export function Assistant({ doc, agents, defaultAgent, selection, slide, pending
     setInput('')
     followThread.current = true
     setTab('chat')
-    const source = mode !== 'image' && reference ? [reference.title, reference.url, reference.text].join('\n') : undefined
+    const source = reference ? [reference.title, reference.url, reference.text].join('\n') : undefined
     setReference(undefined)
-    onSend({ ...settings.choice, prompt: input.trim(), reference: source, agent: agent.id, mode, scope: doc.kind === 'slides' && mode === 'edit' ? scope : undefined })
+    setAttachments([])
+    setFileError('')
+    onSend({ ...settings.choice, prompt: input.trim(), reference: source, agent: agent.id, mode: 'edit', attachments, scope: doc.kind === 'slides' ? scope : undefined })
   }
 
   return <aside className="assistant-panel" aria-label="创作助手">
@@ -111,7 +143,6 @@ export function Assistant({ doc, agents, defaultAgent, selection, slide, pending
     }}>
       {tab === 'browser' && <ArticleBrowser key={doc?.id} initial={link} onAttach={page => {
         setReference(page)
-        if (mode === 'image') setMode('edit')
         setTab('chat')
         composer.current?.focus()
       }} />}
@@ -128,7 +159,7 @@ export function Assistant({ doc, agents, defaultAgent, selection, slide, pending
           <h2>{doc ? '一起打磨这份作品' : '选择一份作品'}</h2>
           <p>{doc ? '描述想要的修改，Agent 会直接更新画布。' : '打开或新建作品后开始创作。'}</p>
           {doc && <div className="suggested-prompts">{suggestions.map((item) =>
-            <button key={item.title} type="button" onClick={() => { setInput(item.prompt); setMode('edit'); composer.current?.focus() }}>
+            <button key={item.title} type="button" onClick={() => { setInput(item.prompt); composer.current?.focus() }}>
               <span>{item.title}</span><ArrowDownRight size={15} />
             </button>)}</div>}
         </div>
@@ -159,27 +190,52 @@ export function Assistant({ doc, agents, defaultAgent, selection, slide, pending
         <span title={docTitle(doc)}>{doc.kind === 'article' ? <FileText size={13} /> : <Presentation size={13} />}
           {doc.kind === 'slides' ? `第 ${slide + 1} 页 · ` : ''}{docTitle(doc)}</span>
         {selection && <button type="button" className="context-selection" onClick={onClearSelection} title={selection}>选中文本 <X size={11} /></button>}
-        <button className="image-tool" type="button" disabled={!codex} aria-pressed={mode === 'image'}
-          aria-label="生成图片" title={codex ? '使用 Codex 生成并插入图片' : '需要 Codex CLI'}
-          onClick={() => setMode(mode === 'image' ? 'edit' : 'image')}>
-          <ImagePlus size={15} />{mode === 'image' && '生成图片'}
-        </button>
       </div>}
-      {reference && mode !== 'image' && <div className="context-row"><button className="context-selection" type="button" onClick={() => setReference(undefined)} title="移除网页引用">{reference.title} ×</button></div>}
-      {link && !reference && tab !== 'browser' && mode !== 'image' && <Button type="button" size="sm" variant="ghost" onClick={() => setTab('browser')}>预览链接 · 发送时自动读取</Button>}
-      {doc?.kind === 'slides' && mode === 'edit' && <label className="composer-scope">修改范围
+      {reference && <div className="context-row"><button className="context-selection" type="button" onClick={() => setReference(undefined)} title="移除网页引用">{reference.title} ×</button></div>}
+      {link && !reference && tab !== 'browser' && <Button type="button" size="sm" variant="ghost" onClick={() => setTab('browser')}>预览链接 · 发送时自动读取</Button>}
+      {doc?.kind === 'slides' && <label className="composer-scope">修改范围
         <select aria-label="演示修改范围" value={scope} onChange={(event) => setScope(event.currentTarget.value as typeof scope)}>
           <option value="slide">当前页</option><option value="deck">整份演示</option>
         </select>
       </label>}
-      <form className="composer" onSubmit={(event) => { event.preventDefault(); send() }}>
-        <textarea ref={composer} value={input} placeholder={doc ? mode === 'image' ? '描述你想生成的图片…' : '描述修改要求，或粘贴文章链接…' : '请先打开一份作品'}
+      <form className="composer" onDragOver={event => event.preventDefault()}
+        onDrop={event => {
+          if (event.dataTransfer.files.length) {
+            event.preventDefault()
+            void attach(Array.from(event.dataTransfer.files))
+          }
+        }} onSubmit={(event) => { event.preventDefault(); send() }}>
+        <input hidden multiple type="file" ref={picker} accept={acceptedFiles} aria-label="上传附件"
+          onChange={event => {
+            void attach(Array.from(event.target.files ?? []))
+            event.target.value = ''
+          }} />
+        {!!attachments.length && <div className="attachment-list">{attachments.map((item, index) =>
+          <div key={index} className="attachment-chip">
+            {item.image ? <img src={item.image} alt={item.name} /> : <FileText size={14} />}
+            <span title={item.name}>{item.name}</span>
+            {item.text && <small>{item.text.endsWith('（已截断）') ? '已截断' : item.text.length + ' 字'}</small>}
+            <button type="button" aria-label={'移除 ' + item.name} disabled={parsing} onClick={() => {
+              setAttachments(attachments.filter((_, i) => i !== index))
+              setFileError('')
+            }}><X size={13} /></button>
+          </div>)}</div>}
+        {parsing && <div role="status" className="model-loading">正在解析附件…</div>}
+        {fileError && <div role="alert" className="model-loading">{fileError}</div>}
+        <textarea ref={composer} onPaste={event => {
+          if (event.clipboardData.files.length) {
+            event.preventDefault()
+            void attach(Array.from(event.clipboardData.files))
+          }
+        }} value={input} placeholder={doc ? '描述修改、生成图片或分析附件…' : '请先打开一份作品'}
           aria-label="创作指令" disabled={!doc} maxLength={1500}
           onChange={(event) => setInput(event.currentTarget.value)}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send() }
           }} />
         <div className="composer-toolbar">
+          <button type="button" className="attach-button" title="添加图片或文件" aria-label="添加图片或文件"
+            disabled={!doc || parsing || attachments.length >= 5} onClick={() => picker.current?.click()}><Paperclip size={16} /></button>
           {agent && <ModelControls key={agent.id} settings={settings} />}
           {pending
             ? <Button type="button" size="icon" className="send-button" disabled={stopping} title="停止生成" aria-label="停止生成" onClick={onStop}><Square size={14} fill="currentColor" /></Button>

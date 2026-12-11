@@ -71,12 +71,14 @@ export function ModelControls({ settings }: { settings: ReturnType<typeof useMod
         </select>
         <ChevronDown size={12} />
       </label>
-      <div className="effort-options" role="group" aria-label="推理强度">
-        {levels.map(level => <button key={level} type="button" aria-pressed={choice.effort === level}
-          title={level && !supported?.includes(level) ? '当前模型或 CLI 未提供此档位' : '推理强度 · ' + effortLabels[level]}
-          disabled={!!level && !supported?.includes(level)}
-          onClick={() => update({ ...choice, effort: level })}>{effortLabels[level]}</button>)}
-      </div>
+      <label className="composer-select effort-select" title="思考强度">
+        <select aria-label="思考强度" value={choice.effort} onChange={event => update({ ...choice, effort: event.target.value })}>
+          {levels.map(level => <option key={level} value={level} disabled={!!level && !supported?.includes(level)}>
+            {level ? '思考 · ' + effortLabels[level] : '默认思考'}
+          </option>)}
+        </select>
+        <ChevronDown size={12} />
+      </label>
     </div>
     {manual && <input className="model-id" aria-label="自定义模型 ID" placeholder="输入模型 ID" maxLength={128}
       value={choice.model} aria-invalid={!valid} onChange={event => update({ ...choice, model: event.target.value.trim() })} />}

@@ -283,8 +283,8 @@ kbd { font-family: inherit; font-size: 11px; font-weight: 500; white-space: nowr
 .composer:focus-within { border-color: #c2917e; }
 .composer textarea { display: block; width: 100%; min-height: 63px; max-height: 130px; padding: 3px 4px; resize: vertical; border: 0; outline: none; font-size: 13px; line-height: 1.55; }
 .composer textarea::placeholder { color: #897f76; }
-.composer-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 7px; margin-top: 6px; }
-.composer-toolbar > .send-button { grid-column: 2; grid-row: 1; }
+.composer-toolbar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 7px; margin-top: 6px; }
+.composer-toolbar > .send-button { grid-column: 3; grid-row: 1; }
 .composer-toolbar > .model-id { grid-column: 1 / -1; margin: 0; }
 .composer-select { display: flex; position: relative; align-items: center; gap: 4px; color: #695d54; border-radius: 6px; background: #f8f4ef; padding: 4px 6px; white-space: nowrap; min-width: 0; }
 .composer-select select { min-width: 0; max-width: 108px; font-size: 11px; padding: 0; border: 0; appearance: none; color: inherit; background: none; }
@@ -573,9 +573,6 @@ kbd { font-family: inherit; font-size: 11px; font-weight: 500; white-space: nowr
 .composer-scope select, .article-browser input {
   border: 1px solid var(--line); border-radius: 7px; background: white; padding: 5px 8px;
 }
-.image-tool { flex: none; display: flex; gap: 4px; align-items: center; margin-left: auto; border: 0; padding: 5px; background: transparent; color: var(--muted); border-radius: 6px; font-size: 11px; }
-.image-tool:hover, .image-tool[aria-pressed=true] { background: #f4e7dc; color: #8c4031; }
-.image-tool:disabled { opacity: .5; }
 .article-browser { font-size: 13px; overflow-wrap: anywhere; }
 .article-browser input { min-width: 0; flex: 1; }
 .article-browser p { white-space: pre-wrap; line-height: 1.75; }
@@ -584,11 +581,16 @@ kbd { font-family: inherit; font-size: 11px; font-weight: 500; white-space: nowr
 .model-controls { display: flex; gap: 6px; align-items: center; min-width: 0; }
 .model-controls .composer-select { flex: 1; min-width: 0; }
 .model-controls select { flex: 1; max-width: none; text-overflow: ellipsis; }
-.effort-options { display: flex; flex: none; padding: 2px; border-radius: 7px; background: #f8f4ef; }
-.effort-options button { border: 0; border-radius: 5px; background: transparent; color: #75665a; padding: 3px 6px; font-size: 11px; }
-.effort-options button[aria-pressed=true] { background: white; color: #903f30; font-weight: 650; box-shadow: 0 1px 3px #52342120; }
-.effort-options button:disabled { opacity: .4; cursor: default; }
 .model-loading, .model-id { font-size: 12px; margin-bottom: 8px; color: var(--muted); }
 .model-id { width: 100%; padding: 5px 7px; border: 1px solid var(--line); border-radius: 6px; }
 .chat-byline { flex-wrap: wrap; overflow-wrap: anywhere; }
 .chat-byline span:not(.working-dot) { font-weight: 400; color: var(--muted); }
+
+.model-controls .effort-select { flex: 0 0 78px; }
+.attach-button, .attachment-chip button { display: grid; place-items: center; border: 0; background: transparent; padding: 3px; color: var(--muted); border-radius: 5px; }
+.attach-button:hover, .attachment-chip button:hover { background: #f8eee4; color: var(--primary); }
+.attachment-list { display: grid; gap: 4px; max-height: 118px; overflow-y: auto; margin-bottom: 6px; }
+.attachment-chip { display: flex; gap: 6px; align-items: center; font-size: 11px; background: #f8f4ef; padding: 4px 6px; border-radius: 6px; min-width: 0; }
+.attachment-chip img { width: 30px; height: 30px; object-fit: cover; border-radius: 4px; }
+.attachment-chip span { flex: 1; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.attachment-chip small { color: var(--muted); }

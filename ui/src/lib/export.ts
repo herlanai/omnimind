@@ -145,7 +145,7 @@ export async function exportDoc(doc: Doc, format: 'md' | 'html' | 'pptx', deskto
   return true
 }
 
-export async function stagedRequest<T>(method: 'export.save' | 'export.copy' | 'media.import' | 'media.add', payload: object) {
+export async function stagedRequest<T>(method: 'agent.run' | 'export.save' | 'export.copy' | 'media.import' | 'media.add', payload: object) {
   const bytes = new TextEncoder().encode(JSON.stringify(payload))
   if (bytes.length < 60000) return rpc<T>(method, payload)
   const transfer = crypto.randomUUID()
