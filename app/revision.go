@@ -93,7 +93,7 @@ func parseModelRevision(output string) (modelReply, bool) {
 		text = text[start:]
 		var proposal modelReply
 		decoder := json.NewDecoder(strings.NewReader(text))
-		if err := decoder.Decode(&proposal); err == nil && proposal.Proposal != "" {
+		if err := decoder.Decode(&proposal); err == nil && (proposal.Proposal != "" || proposal.Message != "" || proposal.ImagePrompt != "") {
 			return proposal, true
 		}
 		// A model can add a short preamble or place the object inside a fence.

@@ -341,6 +341,13 @@ type agentResult struct {
 }
 
 func (a *API) startAgent(_ context.Context, input AgentRequest) (bool, error) {
+	if input.Transfer != "" {
+		var staged AgentRequest
+		if err := a.takeTransfer(input.Transfer, &staged); err != nil {
+			return false, err
+		}
+		input = staged
+	}
 	a.jobsMu.Lock()
 	defer a.jobsMu.Unlock()
 	active := 0

@@ -115,11 +115,11 @@ func (s *Store) writeMedia(data []byte, format string) (string, error) {
 	return "/" + generatedImageDirectory + "/" + file, nil
 }
 
-func (s *Store) generateCodexImage(ctx context.Context, binary, dir string, paths []string, prompt string, choice ModelChoice, emit func(agentUpdate)) (string, error) {
+func (s *Store) generateCodexImage(ctx context.Context, binary, dir string, paths []string, prompt string, choice ModelChoice, images []string, emit func(agentUpdate)) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	var path string
-	err := streamCodex(ctx, cancel, binary, dir, paths, prompt, choice, &agentText{emit: emit}, func(item codexItem) error {
+	err := streamCodex(ctx, cancel, binary, dir, paths, prompt, choice, &agentText{emit: emit, images: images}, func(item codexItem) error {
 		if item.Status != "completed" || path != "" {
 			return nil
 		}

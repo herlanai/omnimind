@@ -30,7 +30,7 @@ printf '%s\n' '{"type":"result","is_error":false,"result":"# 标题\n\n**正文*
 		t.Fatal(err)
 	}
 	var updates []agentUpdate
-	text, err := invokeAgent(context.Background(), "codebuddy", binary, dir, []string{dir}, "测试", ModelChoice{}, func(update agentUpdate) {
+	text, err := invokeAgent(context.Background(), "codebuddy", binary, dir, []string{dir}, "测试", ModelChoice{}, nil, func(update agentUpdate) {
 		updates = append(updates, update)
 	})
 	if err != nil {
@@ -93,7 +93,7 @@ echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}'`,
 			if err := os.WriteFile(binary, []byte("#!/bin/sh\n"+fixture+"\n"), 0700); err != nil {
 				t.Fatal(err)
 			}
-			text, err := invokeAgent(context.Background(), id, binary, dir, []string{dir}, "test", ModelChoice{Model: "demo", Effort: "high"}, func(agentUpdate) {})
+			text, err := invokeAgent(context.Background(), id, binary, dir, []string{dir}, "test", ModelChoice{Model: "demo", Effort: "high"}, nil, func(agentUpdate) {})
 			if err != nil || text != "ok" {
 				t.Fatalf("reply %q, error %v", text, err)
 			}

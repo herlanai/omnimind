@@ -90,8 +90,12 @@ func streamCodex(ctx context.Context, cancel context.CancelFunc, binary, dir str
 				if frame.Result.Thread.ID == "" {
 					return errors.New("Codex 未返回会话 ID")
 				}
+				parts := []map[string]string{{"type": "text", "text": prompt}}
+				for _, url := range stream.images {
+					parts = append(parts, map[string]string{"type": "image", "url": url})
+				}
 				turn := map[string]any{
-					"threadId": frame.Result.Thread.ID, "input": []map[string]string{{"type": "text", "text": prompt}},
+					"threadId": frame.Result.Thread.ID, "input": parts,
 				}
 				if choice.Model != "" {
 					turn["model"] = choice.Model

@@ -23,6 +23,7 @@ type agentUpdate struct {
 }
 
 type agentText struct {
+	images  []string
 	builder strings.Builder
 	emit    func(agentUpdate)
 }
@@ -123,10 +124,10 @@ func (s *agentText) accept(event agentEvent) error {
 	return nil
 }
 
-func invokeAgent(ctx context.Context, id, binary, dir string, paths []string, prompt string, choice ModelChoice, emit func(agentUpdate)) (string, error) {
+func invokeAgent(ctx context.Context, id, binary, dir string, paths []string, prompt string, choice ModelChoice, images []string, emit func(agentUpdate)) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
-	stream := &agentText{emit: emit}
+	stream := &agentText{emit: emit, images: images}
 	var err error
 	if id == "codex" {
 		err = streamCodex(ctx, cancel, binary, dir, paths, prompt, choice, stream, nil)
@@ -169,6 +170,22 @@ func streamPrintAgent(ctx context.Context, cancel context.CancelFunc, id, binary
 	}
 	if id == "pi" {
 		args = append(args, "--", prompt)
+	}
+	if len(stream.images) > 0 {
+		if id == "pi" {
+			return errors.New("图片识别请使用 Codex、CodeBuddy 或 Claude 的视觉模型")
+		}
+		args = append(args, "--input-format", "stream-json")
+		blocks := []any{map[string]string{"type": "text", "text": prompt}}
+		for _, url := range stream.images {
+			_, data, _ := strings.Cut(url, ",")
+			blocks = append(blocks, map[string]any{"type": "image", "source": map[string]string{"type": "base64", "media_type": "image/jpeg", "data": data}})
+		}
+		payload, err := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": blocks}})
+		if err != nil {
+			return err
+		}
+		prompt = string(payload) + "\n"
 	}
 	cmd := agentCommand(ctx, binary, dir, paths, args...)
 	if id != "pi" {
