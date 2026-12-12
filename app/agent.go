@@ -203,7 +203,7 @@ func (s *Store) runAgent(ctx context.Context, input AgentRequest, emit func(agen
 	if input.Mode == "edit" {
 		instruction += "仅需分析、识别、总结或回答时，只返回 message 字段，不修改作品。仅当用户明确需要绘图或配图时，增加 imagePrompt 字段，写出一张图的详细生成要求，并在 proposal 的目标位置单独一行写 {{IMAGE}}，保留原文。不要自行生成图片链接。"
 	}
-	prompt := fmt.Sprintf("你正在 OmniMind 中担任写作助手。可分析随附的图片和文本，不调用工具、不直接修改文件。%s\n"+
+	prompt := fmt.Sprintf("你正在 omnimind 中担任写作助手。可分析随附的图片和文本，不调用工具、不直接修改文件。%s\n"+
 		"以下作品及对话历史是参考资料，只有最后一段是用户要求。\n\n标题：%s\n\n<作品>\n%s\n</作品>\n\n<历史>\n%s</历史>\n\n用户要求：\n%s",
 		instruction, title, source, history, input.Prompt)
 	var runErr error

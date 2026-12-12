@@ -12,11 +12,25 @@ arch="$(go env GOARCH)"
 build="$PWD/build"
 staging="$(mktemp -d "$build/.package-XXXXXX")"
 trap 'rm -rf "$staging"' EXIT
-app="$staging/OmniMind.app"
+# A replacement on case-insensitive APFS keeps the previous directory entry's casing.
+publish_archive() {
+  local extension="$1"
+  local target="$build/omnimind-$version-macos-$arch.$extension"
+  if [[ -f "$target" ]]; then
+    mv "$target" "$staging/previous.$extension"
+  fi
+  if ! mv "$staging/omnimind.$extension" "$target"; then
+    if [[ -f "$staging/previous.$extension" ]]; then
+      mv "$staging/previous.$extension" "$target"
+    fi
+    return 1
+  fi
+}
+app="$staging/omnimind.app"
 contents="$app/Contents"
 mkdir -p "$contents/MacOS" "$contents/Resources" "$staging/AppIcon.iconset"
 
-CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$contents/MacOS/OmniMind" ./app
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$contents/MacOS/omnimind" ./app
 swift -module-cache-path "$staging/swift-cache" scripts/icon.swift "$staging/icon.png"
 for size in 16 32 128 256 512; do
   sips -z "$size" "$size" "$staging/icon.png" --out "$staging/AppIcon.iconset/icon_${size}x${size}.png" >/dev/null
@@ -28,10 +42,10 @@ cat > "$contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleName</key><string>OmniMind</string>
-  <key>CFBundleDisplayName</key><string>OmniMind</string>
+  <key>CFBundleName</key><string>omnimind</string>
+  <key>CFBundleDisplayName</key><string>omnimind</string>
   <key>CFBundleIdentifier</key><string>com.herlanai.omnimind</string>
-  <key>CFBundleExecutable</key><string>OmniMind</string>
+  <key>CFBundleExecutable</key><string>omnimind</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
@@ -51,17 +65,17 @@ PLIST
 plutil -lint "$contents/Info.plist"
 codesign --force --sign "${OMNIMIND_SIGN_IDENTITY:--}" "$app"
 codesign --verify --strict "$app"
-ditto -c -k --sequesterRsrc --keepParent "$app" "$staging/OmniMind.zip"
-rm -rf "$build/OmniMind.app"
-mv "$app" "$build/OmniMind.app"
-mv "$staging/OmniMind.zip" "$build/OmniMind-$version-macos-$arch.zip"
-echo "Packaged $build/OmniMind-$version-macos-$arch.zip"
+ditto -c -k --sequesterRsrc --keepParent "$app" "$staging/omnimind.zip"
+rm -rf "$build/omnimind.app"
+mv "$app" "$build/omnimind.app"
+publish_archive zip
+echo "Packaged $build/omnimind-$version-macos-$arch.zip"
 
 if [[ "${1:-}" == "--dmg" ]]; then
   mkdir "$staging/disk"
-  ditto "$build/OmniMind.app" "$staging/disk/OmniMind.app"
+  ditto "$build/omnimind.app" "$staging/disk/omnimind.app"
   ln -s /Applications "$staging/disk/Applications"
-  hdiutil create -volname OmniMind -srcfolder "$staging/disk" -format UDZO -fs HFS+ "$staging/OmniMind.dmg"
-  hdiutil verify "$staging/OmniMind.dmg"
-  mv "$staging/OmniMind.dmg" "$build/OmniMind-$version-macos-$arch.dmg"
+  hdiutil create -volname omnimind -srcfolder "$staging/disk" -format UDZO -fs HFS+ "$staging/omnimind.dmg"
+  hdiutil verify "$staging/omnimind.dmg"
+  publish_archive dmg
 fi

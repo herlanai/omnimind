@@ -1,45 +1,18 @@
-import { markdownHTML } from './markdown'
+import { portableArticle } from './article-export'
 import { slideBodyHTML, slideTextRuns, slideTitleHTML } from './slide-markdown'
 import { rasterizeSlideImage } from './slide-images'
 import { slideElements } from './slide-layout'
 import { docTitle, rpc, themes, type Doc } from './studio'
 
-export function articleHTML(doc: Doc) {
-  const theme = themes.find((choice) => choice.id === doc.theme) ?? themes[0]
-  const root = document.createElement('section')
-  root.style.cssText = `font-family:Georgia,"Songti SC",serif;font-size:16px;line-height:1.85;color:#${theme.ink};background-color:#${theme.background};padding:20px;margin:0 auto;max-width:680px;overflow-wrap:break-word;`
-  const title = document.createElement('h1')
-  title.textContent = docTitle(doc)
-  root.append(title)
-  const body = document.createElement('div')
-  body.innerHTML = markdownHTML(doc.body, false, true)
-  while (body.firstChild) root.append(body.firstChild)
-  root.querySelectorAll('h1,h2,h3,h4,h5,h6').forEach((element) => {
-    ;(element as HTMLElement).style.cssText = `color:#${theme.accent};line-height:1.4;margin:1.35em 0 .5em;font-weight:700;`
-  })
-  root.querySelectorAll('p,ul,ol,pre,table').forEach((element) => {
-    ;(element as HTMLElement).style.margin = '0 0 1em'
-  })
-  root.querySelectorAll('blockquote').forEach((element) => {
-    ;(element as HTMLElement).style.cssText = `border-left:3px solid #${theme.accent};padding:4px 0 4px 15px;margin:1.5em 0;color:#${theme.accent};`
-  })
-  root.querySelectorAll('img').forEach((img) => {
-    const src = img.getAttribute('src') || ''
-    if (!/^https?:\/\//i.test(src)) img.remove()
-    else img.style.cssText = 'max-width:100%;height:auto;'
-  })
-  return root.outerHTML
-}
-
-export async function copyArticle(doc: Doc, desktop: boolean) {
-  const content = articleHTML(doc)
+export async function copyArticle(doc: Doc, desktop: boolean, layoutID = 'original') {
+  const content = portableArticle(doc, layoutID)
   const plain = '# ' + docTitle(doc) + '\n\n' + doc.body
-  if (desktop) return stagedRequest<boolean>('export.copy', { content, plain })
+  if (desktop) return stagedRequest<boolean>('export.copy', { content: await content, plain })
   if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
     throw new Error('当前环境不支持富文本剪贴板')
   }
   await navigator.clipboard.write([new ClipboardItem({
-    'text/html': new Blob([content], { type: 'text/html' }),
+    'text/html': content.then(html => new Blob([html], { type: 'text/html' })),
     'text/plain': new Blob([plain], { type: 'text/plain' }),
   })])
   return true
@@ -51,7 +24,7 @@ async function buildDeck(doc: Doc) {
   const theme = themes.find((choice) => choice.id === doc.theme) ?? themes[0]
   file.layout = 'LAYOUT_WIDE'
   file.title = docTitle(doc)
-  file.author = 'OmniMind'
+  file.author = 'omnimind'
   if (!doc.slides.length) throw new Error('请先添加一张幻灯片')
   for (const [index, page] of doc.slides.entries()) {
     const slide = file.addSlide()
@@ -127,11 +100,11 @@ async function buildDeck(doc: Doc) {
   return await file.write({ outputType: 'base64', compression: true }) as string
 }
 
-export async function exportDoc(doc: Doc, format: 'md' | 'html' | 'pptx', desktop: boolean) {
+export async function exportDoc(doc: Doc, format: 'md' | 'html' | 'pptx', desktop: boolean, layoutID = 'original') {
   const name = docTitle(doc)
   const content = format === 'pptx' ? await buildDeck(doc) : format === 'md'
     ? '# ' + name + '\n\n' + doc.body + '\n'
-    : '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><body>' + articleHTML(doc) + '</body></html>'
+    : '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><body>' + await portableArticle(doc, layoutID) + '</body></html>'
   if (desktop) return stagedRequest<boolean>('export.save', { name, format, content })
   const data = format === 'pptx' ? Uint8Array.from(atob(content), (character) => character.charCodeAt(0)) : content
   const mime = format === 'pptx' ? 'application/vnd.openxmlformats-officedocument.presentationml.presentation'

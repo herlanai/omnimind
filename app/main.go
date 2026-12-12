@@ -39,9 +39,16 @@ func run(preview bool, root string) error {
 		if err != nil {
 			return err
 		}
-		root = filepath.Join(config, "OmniMind")
+		name := "omnimind"
 		if preview {
-			root = filepath.Join(config, "OmniMind Preview")
+			name += " Preview"
+		}
+		root = filepath.Join(config, name)
+		legacy := filepath.Join(config, strings.Replace(name, "omnimind", "OmniMind", 1))
+		if _, err := os.Stat(root); os.IsNotExist(err) {
+			if _, err := os.Stat(legacy); err == nil {
+				root = legacy
+			}
 		}
 	}
 	if err := os.MkdirAll(root, 0700); err != nil {
@@ -70,7 +77,7 @@ func run(preview bool, root string) error {
 	detachChrome := func() {}
 	defer func() { detachChrome() }()
 	app, err := omnigo.New(omnigo.Options{
-		Name: "OmniMind", Assets: assets, Streams: streams,
+		Name: "omnimind", Assets: assets, Streams: streams,
 		OnReady: func(*omnigo.Application) {
 			installFileOpen(api.queueMarkdown)
 			offset, detach := installWindowChrome()

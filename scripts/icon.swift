@@ -4,8 +4,8 @@ let size = NSSize(width: 1024, height: 1024)
 let image = NSImage(size: size, flipped: false) { _ in
     let rect = NSRect(x: 83, y: 83, width: 858, height: 858)
     let tile = NSBezierPath(roundedRect: rect, xRadius: 205, yRadius: 205)
-    NSGradient(starting: NSColor(srgbRed: 0.74, green: 0.36, blue: 0.27, alpha: 1),
-               ending: NSColor(srgbRed: 0.48, green: 0.20, blue: 0.15, alpha: 1))?.draw(in: tile, angle: -70)
+    NSColor(srgbRed: 158 / 255, green: 76 / 255, blue: 58 / 255, alpha: 1).setFill()
+    tile.fill()
 
     let feather = NSBezierPath()
     feather.move(to: NSPoint(x: 400, y: 379))
@@ -17,7 +17,7 @@ let image = NSImage(size: size, flipped: false) { _ in
     feather.line(to: NSPoint(x: 601, y: 599))
     feather.move(to: NSPoint(x: 459, y: 439))
     feather.line(to: NSPoint(x: 557, y: 449))
-    NSColor(srgbRed: 1, green: 0.95, blue: 0.89, alpha: 1).setStroke()
+    NSColor(srgbRed: 1, green: 246 / 255, blue: 238 / 255, alpha: 1).setStroke()
     feather.lineWidth = 31
     feather.lineCapStyle = .round
     feather.lineJoinStyle = .round

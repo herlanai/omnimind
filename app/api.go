@@ -251,7 +251,7 @@ func (a *API) saveExport(ctx context.Context, in exportRequest) (bool, error) {
 		return r
 	}, in.Name))
 	if name == "" {
-		name = "OmniMind"
+		name = "omnimind"
 	}
 	if runes := []rune(name); len(runes) > 60 {
 		name = string(runes[:60])
@@ -486,7 +486,7 @@ func (a *API) stageExport(_ context.Context, in exportChunk) (bool, error) {
 		transfer = &exportTransfer{}
 		a.transfers[in.Transfer] = transfer
 	}
-	if in.Offset != len(transfer.data) || len(transfer.data)+len(chunk) > 2<<20 {
+	if in.Offset != len(transfer.data) || len(transfer.data)+len(chunk) > 48<<20 {
 		delete(a.transfers, in.Transfer)
 		return false, errors.New("导出文件过大或传输中断")
 	}

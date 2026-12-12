@@ -16,7 +16,8 @@ import { PresentationPlayer } from './presentation'
 import { RevisionCanvas } from './revision-canvas'
 import { VersionHistory } from './versions'
 import { Assistant, type Ask } from './assistant'
-import { articleHTML, copyArticle, exportDoc, stagedRequest } from '@/lib/export'
+import { articleHTML, articleLayouts } from '@/lib/article-export'
+import { copyArticle, exportDoc, stagedRequest } from '@/lib/export'
 import { liveProposal, watchAgent } from '@/lib/agent'
 import { revisionBase, type Revision } from '@/lib/revision'
 import { docTitle, DraftQueue, rpc, themes, type Agent, type Doc, type Kind, type Message, type Project, type Workbench } from '@/lib/studio'
@@ -50,6 +51,7 @@ export function Studio() {
   const [selection, setSelection] = useState('')
   const [modal, setModal] = useState<ModalName | null>(null)
   const [search, setSearch] = useState('')
+  const [articleLayout, setArticleLayout] = useState('original')
   const [compactHTML, setCompactHTML] = useState(false)
   const [exportError, setExportError] = useState('')
   const [notice, setNotice] = useState('')
@@ -375,7 +377,7 @@ export function Studio() {
     setExportError('')
     setWorking(true)
     try {
-      const saved = format === 'copy' ? await copyArticle(doc, !!data?.desktop) : await exportDoc(doc, format, !!data?.desktop)
+      const saved = format === 'copy' ? await copyArticle(doc, !!data?.desktop, articleLayout) : await exportDoc(doc, format, !!data?.desktop, articleLayout)
       if (format === 'copy' && !saved) throw new Error('剪贴板写入失败')
       if (saved) notify(format === 'copy' ? '已复制公众号排版' : '已导出作品')
     } catch (error) {
@@ -516,12 +518,20 @@ export function Studio() {
       {modal === 'export' && doc && <div className="modal-content choice-list">
         {exportError && <p className="editor-form-error" role="alert">{exportError}</p>}
         {doc.kind === 'article' ? <>
-          <p className="modal-note">复制富文本后，可粘贴到微信公众号后台。示例封面请在后台重新上传。</p>
-          <button type="button" disabled={working} onClick={() => download('copy')}><span className="choice-icon"><ExternalLink size={20} /></span><span><strong>复制公众号排版</strong><small>包含所选主题与正文样式</small></span><ArrowRight size={16} /></button>
+          <label className="article-layout">公众号版式
+            <select disabled={working} value={articleLayout} onChange={event => {
+              setArticleLayout(event.target.value)
+              setCompactHTML(true)
+              setExportError('')
+            }}>
+              {articleLayouts.map(layout => <option key={layout.id} value={layout.id}>{layout.name}</option>)}
+            </select>
+          </label>
+          <button type="button" disabled={working} onClick={() => download('copy')}><span className="choice-icon"><ExternalLink size={20} /></span><span><strong>复制公众号排版</strong><small>包含正文图片、封面和所选版式</small></span><ArrowRight size={16} /></button>
           <button type="button" disabled={working} onClick={() => download('md')}><FileText size={19} /><span><strong>Markdown 文件</strong><small>.md</small></span><ArrowDownToLine size={16} /></button>
           <button type="button" disabled={working} onClick={() => download('html')}><LayoutTemplate size={19} /><span><strong>保存公众号排版 HTML</strong><small>.html</small></span><ArrowDownToLine size={16} /></button>
           <Button size="sm" variant="ghost" onClick={() => setCompactHTML(!compactHTML)}>{compactHTML ? '收起排版预览' : '查看排版预览'}</Button>
-          {compactHTML && <div className="export-preview scrollbar" dangerouslySetInnerHTML={{ __html: articleHTML(doc) }} />}
+          {compactHTML && <div className="export-preview scrollbar" dangerouslySetInnerHTML={{ __html: articleHTML(doc, articleLayout) }} />}
         </> : <button type="button" disabled={working} onClick={() => download('pptx')}><span className="choice-icon"><Presentation size={21} /></span><span><strong>PowerPoint 文件</strong><small>.pptx · 可编辑</small></span><ArrowDownToLine size={16} /></button>}
       </div>}
       {modal === 'settings' && <div className="modal-content">
