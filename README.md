@@ -14,7 +14,7 @@ omnimind 是本机创作工作台。项目下可以保存 Markdown 文章、演�
 
 ## 开发与打包
 
-需要 Go 1.26.6+、Node.js 24+、macOS 与 Xcode Command Line Tools。OmniGo 依赖固定为 v0.1.17。TanStack Start 构建静态 SPA，OmniGo 的 WebView 和 OmniWeb 承载页面及 Go 服务。发布包运行时无需 Node.js，CLI 智能体按需单独安装。
+需要 Go 1.26.6+、Node.js 24+、macOS 与 Xcode Command Line Tools。OmniGo 依赖固定为 v0.1.19。TanStack Start 构建静态 SPA，OmniGo 的 WebView 和 OmniWeb 承载页面及 Go 服务。发布包运行时无需 Node.js，CLI 智能体按需单独安装。
 
 ```sh
 npm --prefix ui ci
@@ -33,7 +33,7 @@ npm run package:dmg
 
 ## 参考与示例素材
 
-项目导航和本地 CLI 选择参考 [Orca](https://github.com/stablyai/orca)。文章与对话联动、先审阅再应用的流程参考 [YouMind](https://youmind.com/features)。桌面宿主使用 [OmniGo](https://github.com/herlanai/omnigo)，前端使用 [TanStack Start SPA](https://tanstack.com/start/latest/docs/framework/react/guide/spa-mode) 和 shadcn 组件约定。
+项目导航和本地 CLI 选择参考 [Orca](https://github.com/stablyai/orca)。文章与对话联动、先审阅再应用的流程参考 [YouMind](https://youmind.com/features)。桌面宿主使用 [OmniGo](https://github.com/herlanai/omnigo)，前端使用 [TanStack Start SPA](https://tanstack.com/start/latest/docs/framework/react/guide/spa-mode) 和 [OpenVibeKit RanyeUI](https://github.com/herlanai/openvibekit/tree/main/RanyeUI)。RanyeUI 使用随代码保存的 npm 安装包，独立检出后即可安装。
 
 [示例文章封面](ui/public/editorial-cover.jpg)由内置 ImageGen 生成。提示词如下。
 

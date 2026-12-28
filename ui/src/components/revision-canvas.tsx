@@ -1,3 +1,4 @@
+import { SegmentedControl } from '@openvibekit/ranyeui'
 import { useMemo, useState } from 'react'
 import { diffLines } from 'diff'
 import { ArrowLeft, ArrowRight, Check, LoaderCircle, Sparkles, X } from 'lucide-react'
@@ -25,11 +26,9 @@ export function RevisionCanvas({ doc, revision, resolving, onApply, onDismiss }:
         {revision.live ? <LoaderCircle size={16} className="spinning" /> : <Sparkles size={16} />}
         <strong>{revision.live ? '正在改写作品' : '改写待确认'}</strong>
       </div>
-      <div className="canvas-review-tabs" aria-label="改写对比">
-        <Button size="sm" variant="ghost" aria-pressed={view === 'modified'} onClick={() => setView('modified')}>修改后</Button>
-        <Button size="sm" variant="ghost" aria-pressed={view === 'diff'} onClick={() => setView('diff')}>差异</Button>
-        <Button size="sm" variant="ghost" aria-pressed={view === 'original'} onClick={() => setView('original')}>原文</Button>
-      </div>
+      <SegmentedControl className="canvas-review-tabs" aria-label="改写对比" value={view}
+        items={[{ value: 'modified', label: '修改后' }, { value: 'diff', label: '差异' }, { value: 'original', label: '原文' }]}
+        onValueChange={(value) => setView(value as typeof view)} />
       {!revision.live && <div className="canvas-review-actions">
         <Button size="sm" variant="ghost" disabled={resolving} onClick={() => onDismiss(revision.id)}><X size={14} />忽略</Button>
         <Button size="sm" disabled={resolving || !matched} onClick={() => onApply(revision.id)}><Check size={14} />应用到作品</Button>

@@ -4,7 +4,7 @@ go 1.26.6
 
 require (
 	github.com/ebitengine/purego v0.11.1
-	github.com/herlanai/omnigo v0.1.18
+	github.com/herlanai/omnigo v0.1.19
 )
 
 require (

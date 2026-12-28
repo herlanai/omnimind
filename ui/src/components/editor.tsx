@@ -1,3 +1,4 @@
+import { Select } from '@openvibekit/ranyeui'
 import { useEffect, useRef, useState } from 'react'
 import { EditorContent, InputRule, useEditor, type Editor } from '@tiptap/react'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
@@ -268,13 +269,13 @@ export function ArticleEditor({ doc, project, mode, locked, onChange, onSelectio
     {insert?.kind === 'math' && <Dialog title={insert.existingMath ? '编辑数学公式' : '插入数学公式'} onClose={clearInsert}>
       <form className="modal-content formula-form" onSubmit={(event) => { event.preventDefault(); applyInsert() }}>
         <label className="formula-type">公式类型
-          <select aria-label="公式类型" value={insert.block ? 'block' : 'inline'} disabled={insert.existingMath}
+          <Select aria-label="公式类型" value={insert.block ? 'block' : 'inline'} disabled={insert.existingMath}
             onChange={(event) => { setError(''); setInsert({ ...insert, block: event.currentTarget.value === 'block' }) }}>
             <option value="inline">行内公式</option><option value="block">独立公式</option>
-          </select>
+          </Select>
         </label>
         <label htmlFor="formula-input">LaTeX 公式</label>
-        <textarea id="formula-input" data-dialog-autofocus spellCheck={false} maxLength={4000}
+        <textarea id="formula-input" data-ry-autofocus spellCheck={false} maxLength={4000}
           value={insert.value} placeholder={String.raw`\frac{a}{b}`}
           onChange={(event) => { setError(''); setInsert({ ...insert, value: event.currentTarget.value }) }} />
         <div className="formula-preview scrollbar" aria-label="公式预览">

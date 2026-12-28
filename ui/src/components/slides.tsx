@@ -1,3 +1,4 @@
+import { Select } from '@openvibekit/ranyeui'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Check, Circle, CodeXml, Copy, ImagePlus, Maximize, Plus, Presentation, Square, Trash2, Type } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -99,9 +100,9 @@ export function SlideEditor({ doc, project, index, preview, locked, onChange, on
         onIndex(Math.min(index, slides.length - 2))
       }}><Trash2 size={16} /></Button>
       <span className="toolbar-separator" />
-      <select aria-label="幻灯片版式" className="toolbar-select" disabled={preview || locked} value={slide.layout} onChange={(event) => change({ layout: event.currentTarget.value as Slide['layout'] })}>
+      <Select aria-label="幻灯片版式" className="toolbar-select" disabled={preview || locked} value={slide.layout} onChange={(event) => change({ layout: event.currentTarget.value as Slide['layout'] })}>
         <option value="cover">封面</option><option value="list">正文</option><option value="quote">引用</option>
-      </select>
+      </Select>
       <div className="toolbar-end">
         <Button variant="ghost" size="sm" disabled={preview || locked} aria-pressed={editing}
           onClick={() => setEditingPage(editing ? undefined : index)}>

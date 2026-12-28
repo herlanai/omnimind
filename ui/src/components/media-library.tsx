@@ -74,11 +74,11 @@ export function MediaLibrary({ project, onChoose }: { project: string; onChoose?
     {busy && <p role="status">正在导入图片…</p>}
     {error && <p role="alert" className="editor-form-error">{error}</p>}
     {loading ? <p role="status">正在加载素材…</p> : items.length ? <div className="media-grid scrollbar" aria-label="项目图片">
-      {items.map((item) => <button key={item.url} type="button" className="media-item" draggable title={item.name}
+      {items.map((item) => <Button variant="outline" size="sm" key={item.url} type="button" className="media-item" draggable title={item.name}
         aria-label={onChoose ? `插入 ${item.name}` : item.name} onDragStart={(event) => materialDrag(item, event.dataTransfer)}
         onClick={() => { if (onChoose) onChoose(item); else setURL('') }}>
         <img src={item.url} loading="lazy" alt="" draggable={false} /><span>{item.name}</span>
-      </button>)}
+      </Button>)}
     </div> : <p className="media-empty">把图片拖到这里，或从本机和网址导入。</p>}
   </div>
 }

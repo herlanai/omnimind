@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ChevronDown } from 'lucide-react'
+import { Input, Select } from '@openvibekit/ranyeui'
 import { rpc } from '@/lib/studio'
 
 export type ModelChoice = { model: string; effort: string }
@@ -58,8 +58,8 @@ export function ModelControls({ settings }: { settings: ReturnType<typeof useMod
   if (loading) return <div className="model-loading" role="status">正在读取模型…</div>
   return <>
     <div className="model-controls">
-      <label className="composer-select">
-        <select aria-label="模型" title={choice.model || '使用 CLI 默认模型'} value={manual ? '*' : choice.model}
+      <div className="composer-select">
+        <Select aria-label="模型" title={choice.model || '使用 CLI 默认模型'} value={manual ? '*' : choice.model}
           onChange={event => {
             const model = event.currentTarget.value
             setCustom(model === '*')
@@ -68,19 +68,17 @@ export function ModelControls({ settings }: { settings: ReturnType<typeof useMod
           <option value="">默认模型</option>
           {models.map(item => <option value={item.id} key={item.id}>{item.name || item.id}</option>)}
           <option value="*">自定义模型…</option>
-        </select>
-        <ChevronDown size={12} />
-      </label>
-      <label className="composer-select effort-select" title="思考强度">
-        <select aria-label="思考强度" value={choice.effort} onChange={event => update({ ...choice, effort: event.target.value })}>
+        </Select>
+      </div>
+      <div className="composer-select effort-select">
+        <Select aria-label="思考强度" value={choice.effort} onChange={event => update({ ...choice, effort: event.target.value })}>
           {levels.map(level => <option key={level} value={level} disabled={!!level && !supported?.includes(level)}>
             {level ? '思考 · ' + effortLabels[level] : '默认思考'}
           </option>)}
-        </select>
-        <ChevronDown size={12} />
-      </label>
+        </Select>
+      </div>
     </div>
-    {manual && <input className="model-id" aria-label="自定义模型 ID" placeholder="输入模型 ID" maxLength={128}
+    {manual && <Input className="model-id" aria-label="自定义模型 ID" placeholder="输入模型 ID" maxLength={128}
       value={choice.model} aria-invalid={!valid} onChange={event => update({ ...choice, model: event.target.value.trim() })} />}
     {!valid && <div className="model-loading" role="alert">请检查模型 ID 格式</div>}
     {failed && <div className="model-loading" role="status">读取失败，可使用默认模型或输入模型 ID</div>}

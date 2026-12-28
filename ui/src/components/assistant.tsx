@@ -1,3 +1,4 @@
+import { Surface, SegmentedControl, Textarea, Select } from '@openvibekit/ranyeui'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowDownRight, ArrowUp, Check, Paperclip, FileText, PanelRightClose, PenLine, Presentation, Sparkles, Square, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -127,16 +128,18 @@ export function Assistant({ doc, agents, defaultAgent, selection, slide, pending
     onSend({ ...settings.choice, prompt: input.trim(), reference: source, agent: agent.id, mode: 'edit', attachments, scope: doc.kind === 'slides' ? scope : undefined })
   }
 
-  return <aside className="assistant-panel" aria-label="创作助手">
+  return <Surface id="workbench-assistant" className="assistant-panel" role="complementary" aria-label="创作助手">
     <div className="assistant-header">
       <div className="assistant-heading"><span className="assistant-icon small"><Sparkles size={16} /></span><strong>创作助手</strong></div>
       <Button variant="ghost" size="icon" onClick={onClose} title="收起助手" aria-label="收起助手"><PanelRightClose size={17} /></Button>
     </div>
-    <div className="assistant-tabs" aria-label="助手视图">
-      <button className={tab === 'chat' ? 'active' : ''} type="button" onClick={() => setTab('chat')}>创作</button>
-      <button type="button" className={tab === 'browser' ? 'active' : ''} onClick={() => setTab('browser')}>浏览器</button>
-      <button className={tab === 'revisions' ? 'active' : ''} type="button" onClick={() => setTab('revisions')}>修改记录 {pendingCount > 0 && <span>{pendingCount}</span>}</button>
-    </div>
+    <SegmentedControl className="assistant-tabs" aria-label="助手视图" value={tab}
+      items={[
+        { value: 'chat', label: '创作' },
+        { value: 'browser', label: '浏览器' },
+        { value: 'revisions', label: pendingCount ? `修改记录（${pendingCount}）` : '修改记录' },
+      ]}
+      onValueChange={(value) => setTab(value as typeof tab)} />
     <div ref={thread} className="assistant-thread scrollbar" onScroll={(event) => {
       const panel = event.currentTarget
       followThread.current = panel.scrollHeight - panel.scrollTop - panel.clientHeight < 64
@@ -159,9 +162,9 @@ export function Assistant({ doc, agents, defaultAgent, selection, slide, pending
           <h2>{doc ? '一起打磨这份作品' : '选择一份作品'}</h2>
           <p>{doc ? '描述想要的修改，Agent 会直接更新画布。' : '打开或新建作品后开始创作。'}</p>
           {doc && <div className="suggested-prompts">{suggestions.map((item) =>
-            <button key={item.title} type="button" onClick={() => { setInput(item.prompt); composer.current?.focus() }}>
+            <Button variant="outline" size="sm" key={item.title} type="button" onClick={() => { setInput(item.prompt); composer.current?.focus() }}>
               <span>{item.title}</span><ArrowDownRight size={15} />
-            </button>)}</div>}
+            </Button>)}</div>}
         </div>
         : <>
           {doc.messages.map((message) => <div key={message.id} className={`chat-entry chat-${message.role}`}>
@@ -194,9 +197,9 @@ export function Assistant({ doc, agents, defaultAgent, selection, slide, pending
       {reference && <div className="context-row"><button className="context-selection" type="button" onClick={() => setReference(undefined)} title="移除网页引用">{reference.title} ×</button></div>}
       {link && !reference && tab !== 'browser' && <Button type="button" size="sm" variant="ghost" onClick={() => setTab('browser')}>预览链接 · 发送时自动读取</Button>}
       {doc?.kind === 'slides' && <label className="composer-scope">修改范围
-        <select aria-label="演示修改范围" value={scope} onChange={(event) => setScope(event.currentTarget.value as typeof scope)}>
+        <Select aria-label="演示修改范围" value={scope} onChange={(event) => setScope(event.currentTarget.value as typeof scope)}>
           <option value="slide">当前页</option><option value="deck">整份演示</option>
-        </select>
+        </Select>
       </label>}
       <form className="composer" onDragOver={event => event.preventDefault()}
         onDrop={event => {
@@ -222,7 +225,7 @@ export function Assistant({ doc, agents, defaultAgent, selection, slide, pending
           </div>)}</div>}
         {parsing && <div role="status" className="model-loading">正在解析附件…</div>}
         {fileError && <div role="alert" className="model-loading">{fileError}</div>}
-        <textarea ref={composer} onPaste={event => {
+        <Textarea ref={composer} onPaste={event => {
           if (event.clipboardData.files.length) {
             event.preventDefault()
             void attach(Array.from(event.clipboardData.files))
@@ -244,5 +247,5 @@ export function Assistant({ doc, agents, defaultAgent, selection, slide, pending
       </form>
       {!agent && <button type="button" className="assistant-footnote" onClick={onSettings}>配置默认智能体</button>}
     </div>
-  </aside>
+  </Surface>
 }

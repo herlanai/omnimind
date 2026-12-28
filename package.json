@@ -1,6 +1,6 @@
 {
   "name": "omnimind",
-  "version": "0.1.9",
+  "version": "0.2.4",
   "private": true,
   "scripts": {
     "build:web": "bash scripts/build-web.sh",

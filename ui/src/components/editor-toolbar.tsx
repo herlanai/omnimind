@@ -1,3 +1,4 @@
+import { Select } from '@openvibekit/ranyeui'
 import { useEffect, useRef } from 'react'
 import { type Editor, useEditorState } from '@tiptap/react'
 import { TextSelection } from '@tiptap/pm/state'
@@ -102,7 +103,7 @@ export function ArticleToolbar({ editor, disabled, mode, panel, hasCover, onMode
         <Tool icon={Redo2} label="重做" disabled={disabled || !status?.canRedo} run={() => { editor?.chain().focus().redo().run() }} />
       </div>
       <div className="toolbar-group">
-        <select aria-label="段落样式" className="toolbar-select" disabled={disabled} value={status?.heading || 0}
+        <Select aria-label="段落样式" className="toolbar-select" disabled={disabled} value={status?.heading || 0}
           onChange={(event) => {
             syncTextSelection(editor)
             const level = Number(event.currentTarget.value) as 0 | 1 | 2 | 3 | 4 | 5 | 6
@@ -111,7 +112,7 @@ export function ArticleToolbar({ editor, disabled, mode, panel, hasCover, onMode
           }}>
           <option value={0}>正文</option>
           {[1, 2, 3, 4, 5, 6].map((level) => <option key={level} value={level}>H{level} · {level} 级标题</option>)}
-        </select>
+        </Select>
       </div>
       <div className="toolbar-group">
         <Tool icon={Bold} label="粗体" active={status?.bold} disabled={disabled} run={() => { editor?.chain().focus().toggleBold().run() }} />
@@ -162,10 +163,10 @@ export function ArticleToolbar({ editor, disabled, mode, panel, hasCover, onMode
         onMouseDown={(event) => event.preventDefault()} onClick={() => { run() }}>{label}</Button>)}
     </div>}
     {!disabled && status?.codeBlock && <div className="editor-contextbar">
-      <label>代码语言 <select className="toolbar-select" aria-label="代码语言" value={language}
+      <label>代码语言 <Select className="toolbar-select" aria-label="代码语言" value={language}
         onChange={(event) => editor?.chain().focus().updateAttributes('codeBlock', { language: event.currentTarget.value }).run()}>
         {(languages.includes(language) ? languages : [...languages, language]).map((id) => <option key={id} value={id}>{id}</option>)}
-      </select></label>
+      </Select></label>
       <Button variant="ghost" size="sm" onClick={() => editor?.chain().focus().setParagraph().run()}>转为正文</Button>
     </div>}
   </div>

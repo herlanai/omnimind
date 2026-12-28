@@ -62,7 +62,7 @@ func streamCodex(ctx context.Context, cancel context.CancelFunc, binary, dir str
 		}
 		return writer.Encode(request)
 	}
-	if err := send(0, "initialize", map[string]any{"clientInfo": map[string]string{"name": "omnimind", "version": "0.1.9"}}); err != nil {
+	if err := send(0, "initialize", map[string]any{"clientInfo": map[string]string{"name": "omnimind", "version": "0.2.4"}}); err != nil {
 		return err
 	}
 	scanner := agentScanner(out)

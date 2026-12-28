@@ -1,14 +1,16 @@
+import { Surface, Toast, Spinner, Select } from '@openvibekit/ranyeui'
 import { preference, remember } from './model-controls'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import {
   ArrowDownToLine, ArrowRight, Check, ChevronDown, ChevronRight, CloudOff, ExternalLink,
-  Eye, Feather, FileText, Folder, FolderOpen, History, Images, LayoutTemplate, LoaderCircle, PanelLeft, Upload,
-  Plus, Presentation, Search, Settings2, Sparkles, X,
+  Eye, FileText, Folder, FolderOpen, History, Images, LayoutTemplate, LoaderCircle, PanelLeft, Upload,
+  Plus, Presentation, Search, Settings2, Sparkles,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ArticleEditor, type ArticleMode } from './editor'
 import { Dialog } from './dialog'
+import { PanelResizeHandle, storedPanelWidth } from './panel-resize-handle'
 import { MediaLibrary } from './media-library'
 import { addLocalMaterial, addRemoteMaterial, droppedImageURL, droppedMaterial } from '@/lib/media'
 import { SlideEditor } from './slides'
@@ -39,6 +41,8 @@ export function Studio() {
   const activeDocument = useRef(current.doc)
   activeDocument.current = current.doc
   const [sidebar, setSidebar] = useState(true)
+  const [sidebarWidth, setSidebarWidth] = useState(() => storedPanelWidth('sidebar'))
+  const [assistantWidth, setAssistantWidth] = useState(() => storedPanelWidth('assistant'))
   const [showMedia, setShowMedia] = useState(false)
   const [mediaRefresh, setMediaRefresh] = useState(0)
   const importing = useRef(false)
@@ -389,9 +393,9 @@ export function Studio() {
   }
 
   if (!data) return <div className="loading-screen">
-    <span className="brand-mark"><Feather size={22} /></span>
+    <img className="brand-mark" src="/omnimind-icon.png" alt="" width={36} height={36} />
     <h1>omnimind</h1>
-    {initialError ? <><p>{initialError}</p><Button onClick={load}>重新连接</Button></> : <LoaderCircle className="spinning" size={20} />}
+    {initialError ? <><p>{initialError}</p><Button onClick={load}>重新连接</Button></> : <Spinner aria-label="正在加载工作台" />}
   </div>
 
   const matched = data.projects.flatMap((p) => p.documents
@@ -404,6 +408,8 @@ export function Studio() {
   return <div className={`studio ${data.desktop ? 'native-window' : ''} ${sidebar ? '' : 'sidebar-hidden'} ${assistant ? 'with-assistant' : ''}`}
     style={{
       '--window-inset': `${data.topInset || 38}px`,
+      '--nav-preferred': sidebarWidth === undefined ? undefined : `${sidebarWidth}px`,
+      '--assistant-preferred': assistantWidth === undefined ? undefined : `${assistantWidth}px`,
       '--sidebar-offset': `${data.sidebarOffset || 84}px`,
     } as CSSProperties}>
     <header className="window-bar">
@@ -412,45 +418,46 @@ export function Studio() {
         aria-expanded={sidebar} aria-controls="project-sidebar"
         title={sidebar ? '收起项目侧栏' : '打开项目侧栏'}
         onClick={() => setSidebar((visible) => !visible)}><PanelLeft size={17} /></Button>
-      <div className="brand"><span className="brand-mark"><Feather size={14} strokeWidth={2} /></span><strong>omnimind</strong></div>
+      <div className="brand"><img className="brand-mark" src="/omnimind-icon.png" alt="" width={23} height={23} /><strong>omnimind</strong></div>
     </header>
-    {sidebar && <aside id="project-sidebar" className="sidebar" aria-label="项目导航">
+    {sidebar && <Surface id="project-sidebar" className="sidebar" role="complementary" aria-label="项目导航">
       <div className="sidebar-actions">
         <Button className="new-work-button" onClick={() => setModal(project ? 'create' : 'project')}><Plus size={17} /> 新建作品 <kbd>⌘ N</kbd></Button>
-        <button className="sidebar-search" type="button" onClick={() => void importMarkdown('markdown.open')}><Upload size={16} /><span>导入 Markdown</span><kbd>⌘ O</kbd></button>
-        <button className="sidebar-search" type="button" onClick={() => { setSearch(''); setModal('search') }}><Search size={16} /><span>搜索作品</span><kbd>⌘ K</kbd></button>
+        <Button variant="ghost" size="sm" className="sidebar-search" type="button" onClick={() => void importMarkdown('markdown.open')}><Upload size={16} /><span>导入 Markdown</span><kbd>⌘ O</kbd></Button>
+        <Button variant="ghost" size="sm" className="sidebar-search" type="button" onClick={() => { setSearch(''); setModal('search') }}><Search size={16} /><span>搜索作品</span><kbd>⌘ K</kbd></Button>
       </div>
       <div className="sidebar-content scrollbar">
         <div className="section-label">项目<Button variant="ghost" size="icon" title="新建项目" aria-label="新建项目" onClick={() => setModal('project')}><Plus size={16} /></Button></div>
         {data.projects.map((p) => {
           const active = p.id === project?.id
           return <div key={p.id} className="project-group">
-            <button type="button" className={`project-row ${active ? 'expanded' : ''}`}
+            <Button variant="ghost" size="sm" type="button" className={`project-row ${active ? 'expanded' : ''}`}
               aria-expanded={active} title={p.name} onClick={() => select(p.id, p.documents[0]?.id)}>
               {active ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
               {active ? <FolderOpen size={17} /> : <Folder size={17} />}<span>{p.name}</span>
-            </button>
+            </Button>
             {active && <div className="document-list">
-              {p.documents.map((d) => <button type="button" key={d.id} className={`document-row ${doc?.id === d.id ? 'current' : ''}`}
+              {p.documents.map((d) => <Button variant="ghost" size="sm" type="button" key={d.id} className={`document-row ${doc?.id === d.id ? 'current' : ''}`}
                 aria-current={doc?.id === d.id ? 'page' : undefined} title={docTitle(d)} onClick={() => select(p.id, d.id)}>
                 {d.kind === 'article' ? <FileText size={15} /> : <Presentation size={15} />}<span>{docTitle(d)}</span>
-              </button>)}
-              {!p.documents.length && <button type="button" className="document-row create-in-project" onClick={() => setModal('create')}><Plus size={14} /> 新建作品</button>}
+              </Button>)}
+              {!p.documents.length && <Button variant="ghost" size="sm" type="button" className="document-row create-in-project" onClick={() => setModal('create')}><Plus size={14} /> 新建作品</Button>}
             </div>}
           </div>
         })}
         {project && <div className="sidebar-media">
-          <button type="button" className="project-row" aria-expanded={showMedia} onClick={() => { setShowMedia((open) => !open); setMediaRefresh((value) => value + 1) }}>
+          <Button variant="ghost" size="sm" type="button" className="project-row" aria-expanded={showMedia} onClick={() => { setShowMedia((open) => !open); setMediaRefresh((value) => value + 1) }}>
             {showMedia ? <ChevronDown size={13} /> : <ChevronRight size={13} />}<Images size={16} /><span>项目素材库</span>
-          </button>
+          </Button>
           {showMedia && <MediaLibrary key={project.id + ':' + mediaRefresh} project={project.id} />}
         </div>}
       </div>
       <div className="sidebar-footer">
-        <button type="button" onClick={() => setModal('settings')}><Settings2 size={16} /> 智能体设置</button>
+        <Button variant="ghost" size="sm" type="button" onClick={() => setModal('settings')}><Settings2 size={16} /> 智能体设置</Button>
       </div>
-    </aside>}
-    <main className="main-panel">
+    </Surface>}
+    {sidebar && <PanelResizeHandle panel="sidebar" panelId="project-sidebar" width={sidebarWidth} onWidth={setSidebarWidth} />}
+    <Surface className="main-panel" role="main">
       <header className="work-topbar">
         <nav className="breadcrumbs" aria-label="当前位置">
           <span>{project?.name || '工作空间'}</span>{doc && <><ChevronRight size={13} /><strong title={docTitle(doc)}>{docTitle(doc)}</strong></>}
@@ -468,7 +475,7 @@ export function Studio() {
       {doc && canvasRevision && <RevisionCanvas key={canvasRevision.id} doc={doc} revision={canvasRevision}
         resolving={resolving} onApply={(id) => resolve(id, true)} onDismiss={(id) => resolve(id, false)} />}
       <div className="editor-shell" hidden={!!canvasRevision}>
-      {!doc ? <div className="empty-project"><span className="assistant-icon"><Feather size={25} /></span><h1>{project?.name || '工作空间'}</h1><p>{project ? '在这个项目中创建第一份作品。' : '创建项目来组织文章和演示文稿。'}</p><Button onClick={() => setModal(project ? 'create' : 'project')}><Plus size={16} /> {project ? '新建作品' : '新建项目'}</Button></div>
+      {!doc ? <div className="empty-project"><img className="brand-mark" src="/omnimind-icon.png" alt="" width={44} height={44} /><h1>{project?.name || '工作空间'}</h1><p>{project ? '在这个项目中创建第一份作品。' : '创建项目来组织文章和演示文稿。'}</p><Button onClick={() => setModal(project ? 'create' : 'project')}><Plus size={16} /> {project ? '新建作品' : '新建项目'}</Button></div>
         : doc.kind === 'article'
           ? <ArticleEditor key={doc.id} doc={doc} project={current.project} mode={articleMode} locked={resolving || !!canvasRevision} onChange={edit} onSelection={setSelection} onMode={(mode) => { setSelection(''); setArticleMode(mode) }} />
           : <SlideEditor key={doc.id} doc={doc} project={current.project} preview={isPreview} locked={resolving || !!canvasRevision} index={slideIndex} onChange={edit} onIndex={setSlideIndex} onPresent={present} />}
@@ -477,24 +484,25 @@ export function Studio() {
         <span>{doc ? doc.kind === 'article' ? 'Markdown' : '演示文稿' : '项目工作空间'}</span>
         {doc && <><span className="status-dot" /><span>{doc.kind === 'article' ? `${wordCount} 字` : `${slideIndex + 1} / ${doc.slides.length} 页`}</span></>}
         <div className="save-status" role="status">{status?.state === 'error'
-          ? <button type="button" className="save-error" onClick={() => doc && void saveQueue.flush(doc.id).catch((error) => notify(errorMessage(error)))} title={status.message}><CloudOff size={14} /> 保存失败 · 重试</button>
+          ? <Button variant="ghost" size="sm" type="button" className="save-error" onClick={() => doc && void saveQueue.flush(doc.id).catch((error) => notify(errorMessage(error)))} title={status.message}><CloudOff size={14} /> 保存失败 · 重试</Button>
           : status?.state === 'saving' ? <><LoaderCircle size={14} className="spinning" /> 保存中</> : <><Check size={14} /> 已保存到本机</>}</div>
       </footer>
-    </main>
+    </Surface>
     {assistant && <Assistant defaultAgent={defaultAgent} doc={doc} agents={data.agents} selection={selection} slide={slideIndex} pending={pending?.doc === doc?.id ? pending : undefined} stopping={stopping}
       busy={!!pending || resolving} reviewing={resolving} onSend={send} onStop={stop} onResolve={resolve}
       hasEarlier={!!doc && !!conversations[doc.id]?.more} loadingHistory={!!doc && !!conversations[doc.id]?.loading}
       onEarlier={() => { if (doc && project) void loadConversation(project.id, doc.id, doc.messages[0]?.id) }}
       onReview={setSelectedRevision} onClose={() => setAssistant(false)}
       onSettings={() => setModal('settings')} onClearSelection={() => setSelection('')} />}
+    {assistant && <PanelResizeHandle panel="assistant" panelId="workbench-assistant" width={assistantWidth} onWidth={setAssistantWidth} />}
     {playing && doc?.kind === 'slides' && <PresentationPlayer doc={doc} initialIndex={slideIndex} desktop={data.desktop}
       onClose={(index) => { setSlideIndex(index); setPlaying(false) }} />}
     {modal && <Dialog key={modal} title={modalTitles[modal]} notice={notice} onClose={() => setModal(null)}>
       {modal === 'versions' && project && doc && <VersionHistory project={project.id} doc={doc}
         restoring={resolving || pending?.doc === doc.id} onRestore={restore} />}
       {modal === 'create' && <div className="modal-content choice-list">
-        <button type="button" disabled={working} onClick={() => create('article')}><span className="choice-icon"><FileText size={21} /></span><span><strong>Markdown 文章</strong><small>富文本创作与公众号排版</small></span><ArrowRight size={17} /></button>
-        <button type="button" disabled={working} onClick={() => create('slides')}><span className="choice-icon"><Presentation size={21} /></span><span><strong>演示文稿</strong><small>逐页设计并导出为 PowerPoint</small></span><ArrowRight size={17} /></button>
+        <Button variant="ghost" size="sm" type="button" disabled={working} onClick={() => create('article')}><span className="choice-icon"><FileText size={21} /></span><span><strong>Markdown 文章</strong><small>富文本创作与公众号排版</small></span><ArrowRight size={17} /></Button>
+        <Button variant="ghost" size="sm" type="button" disabled={working} onClick={() => create('slides')}><span className="choice-icon"><Presentation size={21} /></span><span><strong>演示文稿</strong><small>逐页设计并导出为 PowerPoint</small></span><ArrowRight size={17} /></Button>
       </div>}
       {modal === 'project' && <form className="modal-content project-form" onSubmit={(event) => {
         event.preventDefault()
@@ -505,34 +513,34 @@ export function Studio() {
       </form>}
       {modal === 'search' && <div className="modal-content">
         <Input aria-label="搜索作品" placeholder="搜索标题、正文或项目名称" value={search} autoFocus onChange={(event) => setSearch(event.currentTarget.value)} />
-        <div className="search-results scrollbar">{matched.length ? matched.map(({ project, doc }) => <button key={doc.id} type="button" onClick={() => { select(project.id, doc.id); setModal(null) }}>
+        <div className="search-results scrollbar">{matched.length ? matched.map(({ project, doc }) => <Button variant="ghost" size="sm" key={doc.id} type="button" onClick={() => { select(project.id, doc.id); setModal(null) }}>
           {doc.kind === 'article' ? <FileText size={17} /> : <Presentation size={17} />}<span>{docTitle(doc)}<small>{project.name}</small></span>
-        </button>) : <p>没有匹配的作品。</p>}</div>
+        </Button>) : <p>没有匹配的作品。</p>}</div>
       </div>}
       {modal === 'theme' && doc && <div className="modal-content choice-list themes-list">
-        {themes.map((theme) => <button type="button" key={theme.id} aria-pressed={theme.id === doc.theme} onClick={() => { edit({ theme: theme.id }); setModal(null) }}>
+        {themes.map((theme) => <Button variant="ghost" size="sm" type="button" key={theme.id} aria-pressed={theme.id === doc.theme} onClick={() => { edit({ theme: theme.id }); setModal(null) }}>
           <span className="theme-swatch" style={{ background: '#' + theme.background, color: '#' + theme.ink, borderColor: '#' + theme.accent }}>文</span>
           <span><strong>{theme.name}</strong><small>{theme.description}</small></span>{theme.id === doc.theme && <Check size={18} />}
-        </button>)}
+        </Button>)}
       </div>}
       {modal === 'export' && doc && <div className="modal-content choice-list">
         {exportError && <p className="editor-form-error" role="alert">{exportError}</p>}
         {doc.kind === 'article' ? <>
           <label className="article-layout">公众号版式
-            <select disabled={working} value={articleLayout} onChange={event => {
+            <Select disabled={working} value={articleLayout} onChange={event => {
               setArticleLayout(event.target.value)
               setCompactHTML(true)
               setExportError('')
             }}>
               {articleLayouts.map(layout => <option key={layout.id} value={layout.id}>{layout.name}</option>)}
-            </select>
+            </Select>
           </label>
-          <button type="button" disabled={working} onClick={() => download('copy')}><span className="choice-icon"><ExternalLink size={20} /></span><span><strong>复制公众号排版</strong><small>包含正文图片、封面和所选版式</small></span><ArrowRight size={16} /></button>
-          <button type="button" disabled={working} onClick={() => download('md')}><FileText size={19} /><span><strong>Markdown 文件</strong><small>.md</small></span><ArrowDownToLine size={16} /></button>
-          <button type="button" disabled={working} onClick={() => download('html')}><LayoutTemplate size={19} /><span><strong>保存公众号排版 HTML</strong><small>.html</small></span><ArrowDownToLine size={16} /></button>
+          <Button variant="ghost" size="sm" type="button" disabled={working} onClick={() => download('copy')}><span className="choice-icon"><ExternalLink size={20} /></span><span><strong>复制公众号排版</strong><small>包含正文图片、封面和所选版式</small></span><ArrowRight size={16} /></Button>
+          <Button variant="ghost" size="sm" type="button" disabled={working} onClick={() => download('md')}><FileText size={19} /><span><strong>Markdown 文件</strong><small>.md</small></span><ArrowDownToLine size={16} /></Button>
+          <Button variant="ghost" size="sm" type="button" disabled={working} onClick={() => download('html')}><LayoutTemplate size={19} /><span><strong>保存公众号排版 HTML</strong><small>.html</small></span><ArrowDownToLine size={16} /></Button>
           <Button size="sm" variant="ghost" onClick={() => setCompactHTML(!compactHTML)}>{compactHTML ? '收起排版预览' : '查看排版预览'}</Button>
           {compactHTML && <div className="export-preview scrollbar" dangerouslySetInnerHTML={{ __html: articleHTML(doc, articleLayout) }} />}
-        </> : <button type="button" disabled={working} onClick={() => download('pptx')}><span className="choice-icon"><Presentation size={21} /></span><span><strong>PowerPoint 文件</strong><small>.pptx · 可编辑</small></span><ArrowDownToLine size={16} /></button>}
+        </> : <Button variant="ghost" size="sm" type="button" disabled={working} onClick={() => download('pptx')}><span className="choice-icon"><Presentation size={21} /></span><span><strong>PowerPoint 文件</strong><small>.pptx · 可编辑</small></span><ArrowDownToLine size={16} /></Button>}
       </div>}
       {modal === 'settings' && <div className="modal-content">
         <p className="modal-note">安装并登录 CLI 后，回到这里刷新检测。作品内容会通过所选 CLI 发送到已配置的模型服务。</p>
@@ -552,8 +560,7 @@ export function Studio() {
         <Button variant="outline" onClick={refreshAgents}>重新检测</Button>
       </div>}
     </Dialog>}
-    {notice && !modal && <div className="toast" role="status"><span>{notice}</span>
-      <button type="button" aria-label="关闭提示" onClick={() => setNotice('')}><X size={16} /></button>
-    </div>}
+    <Toast open={!!notice && !modal} duration={0} closeLabel="关闭提示"
+      onOpenChange={(open) => { if (!open) setNotice('') }} className="studio-toast">{notice}</Toast>
   </div>
 }

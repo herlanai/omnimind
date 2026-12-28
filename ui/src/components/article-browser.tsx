@@ -1,3 +1,4 @@
+import { Input } from '@openvibekit/ranyeui'
 import { useState } from 'react'
 import { ExternalLink, ArrowLeft } from 'lucide-react'
 import { rpc } from '@/lib/studio'
@@ -26,17 +27,20 @@ export function ArticleBrowser({ initial, onAttach }: { initial: string; onAttac
   }
 
   return <section className="article-browser">
-    <form onSubmit={event => { event.preventDefault(); void visit(url) }}>
-      <Button size="icon" variant="ghost" type="button" aria-label="后退" disabled={loading || history.length < 2} onClick={() => {
+    <form className="browser-address-bar" onSubmit={event => {
+      event.preventDefault()
+      if (!loading && address.trim()) void visit(url)
+    }}>
+      <Button className="browser-back" size="icon" variant="ghost" type="button" aria-label="后退" disabled={loading || history.length < 2} onClick={() => {
         const previous = history.at(-2)
         if (!previous) return
         setAddress(previous.url)
         setHistory(history.slice(0, -1))
         setError('')
       }}><ArrowLeft size={15}/></Button>
-      <input aria-label="网页地址" placeholder="粘贴文章链接" value={address} onChange={event => setAddress(event.target.value)} />
-      <Button size="sm" disabled={loading || !address.trim()} type="submit">{loading ? '读取中' : '读取'}</Button>
-      <Button type="button" variant="ghost" size="icon" title="用系统浏览器打开" aria-label="用系统浏览器打开" disabled={!address.trim()}
+      <Input className="web-address" aria-label="网页地址" placeholder="粘贴文章链接" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={address} onChange={event => setAddress(event.target.value)} />
+      <Button className="browser-read" size="sm" disabled={loading || !address.trim()} type="submit">{loading ? '读取中' : '读取'}</Button>
+      <Button className="browser-external" type="button" variant="ghost" size="icon" title="用系统浏览器打开" aria-label="用系统浏览器打开" disabled={!address.trim()}
         onClick={() => rpc('browser.open', {url}).catch(e => setError(String(e)))}><ExternalLink size={15}/></Button>
     </form>
     {error && <p role="alert" className="chat-error">{error}</p>}
