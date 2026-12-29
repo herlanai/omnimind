@@ -35,8 +35,18 @@ export type Doc = {
   updated: string
 }
 export type Project = { id: string; name: string; documents: Doc[] }
-export type Agent = { id: string; name: string; editor?: boolean; available: boolean }
-export type Workbench = { projects: Project[]; agents: Agent[]; desktop: boolean; topInset: number; sidebarOffset: number }
+type KeySource = 'saved' | 'env' | ''
+export type AISettings = {
+  model: string
+  baseURL: string
+  effort?: string
+  keySource: KeySource
+  imageModel: string
+  imageEndpoint: string
+  imageKeySource: KeySource
+  warning?: string
+}
+export type Workbench = { projects: Project[]; ai: AISettings; desktop: boolean; topInset: number; sidebarOffset: number }
 
 export const themes = [
   { id: 'editorial', name: '赤陶', description: '温润纸色与赤陶红', background: 'FFF5EA', ink: '2B211E', accent: '9E4934' },
@@ -78,6 +88,22 @@ export class DraftQueue {
     this.onSave(doc.id, 'saving')
     clearTimeout(this.timers.get(doc.id))
     this.timers.set(doc.id, setTimeout(() => { void this.flush(doc.id).catch(() => {}) }, 360))
+  }
+
+  async remove(project: string, id: string) {
+    // Stop this draft's debounce while the deletion is pending. A failed
+    // autosave must not prevent the author from deleting the work.
+    const draft = this.drafts.get(id)
+    clearTimeout(this.timers.get(id))
+    this.timers.delete(id)
+    this.drafts.delete(id)
+    await this.inFlight.get(id)?.catch(() => {})
+    try {
+      if (!await rpc<boolean>('document.delete', { project, id })) throw new Error('找不到要删除的作品')
+    } catch (error) {
+      if (draft && !this.drafts.has(id)) this.queue(draft.project, draft.doc)
+      throw error
+    }
   }
 
   async flush(id: string): Promise<void> {

@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: https: http:; style-src 'unsafe-inline'; script-src 'nonce-{{nonce}}'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>{{title}}</title>
+<style>
+  body { margin:0; color:#183046; background:linear-gradient(145deg,#edf6f9,#f5f4ed) fixed; font:14px/1.6 -apple-system,"PingFang SC",sans-serif }
+  nav,aside,main { width:min(100%,680px); box-sizing:border-box; margin:auto }
+  nav { position:sticky; top:0; z-index:1; padding:10px 14px; display:flex; align-items:center; gap:8px; background:#edf6f9ed; backdrop-filter:blur(16px); border-bottom:1px solid #23476112; }
+  nav span { flex:1; font-weight:600; letter-spacing:.04em }
+  aside { padding:18px; background:white; border-bottom:1px solid #23476122 }
+  aside div { display:flex; flex-wrap:wrap; gap:10px; align-items:center }
+  aside p { margin:12px 0; color:#476277 }
+  aside output { display:block; margin-top:6px; color:#125e8a }
+  select,button { border:1px solid #18304627; color:inherit; background:#ffffffb0; padding:7px 12px; border-radius:14px; cursor:pointer; font:inherit }
+  select { max-width:32% }
+  button[aria-pressed=true],button.primary { background:#20597d; color:white }
+  main { margin-bottom:32px; box-shadow:0 12px 42px #3753580d; overflow-wrap:anywhere }
+  #story :is(h1,h2,h3,h4,h5,h6),#strip { scroll-margin-top:74px }
+  #story summary { display:flex; gap:12px; align-items:baseline; cursor:pointer; list-style:none }
+  #story summary::-webkit-details-marker { display:none }
+  #story summary > * { flex:1 }
+  #story summary::after { content:"+"; font:18px sans-serif; opacity:.72 }
+  #story details[open] > summary::after { content:"−" }
+  main img[tabindex] { cursor:zoom-in }
+  #viewer { background:#132131; color:white; border:none; border-radius:18px; padding:8px; width:fit-content; max-width:94vw; box-sizing:border-box }
+  #viewer::backdrop { background:#071827e6 }
+  #viewer img { display:block; max-height:74vh; max-width:100%; border-radius:10px; margin:auto }
+  #viewer footer { display:flex; gap:8px; align-items:center; padding-top:8px }
+  #viewer output { flex:1; min-width:0; padding:0 6px; text-overflow:ellipsis; overflow:hidden; white-space:nowrap }
+  #viewer button { background:#ffffff23; border:none; flex:none }
+  @media (max-width:480px) { nav { font-size:13px; gap:6px } select,button { padding:6px 8px } }
+</style>
+</head>
+<body>
+<nav>
+  <span>omnimind</span>
+  <select id="jump" aria-label="文章目录"><option value="top">目录</option>{{chapters}}</select>
+  <button id="reset">重置互动</button>
+  <button id="publish" aria-expanded="false" aria-controls="tools">公众号排版</button>
+</nav>
+<aside id="tools" hidden>
+  <div>
+    <button data-mode="tap">点按版</button>
+    <button data-mode="swipe">横滑版</button>
+    <button data-mode="static">静态版</button>
+    <label><input type="checkbox" id="include" {{include}}> 复制时带上标题和封面</label>
+  </div>
+  <p>将正文粘贴到公众号编辑器，保存草稿后用手机预览。若配图缺失，请补传原图。若交互失效，可改用静态版。</p>
+  <div>
+    <button data-copy="article" class="primary">复制正文</button>
+    <button data-copy="title">复制标题</button>
+    <button data-copy="summary">复制摘要</button>
+  </div>
+  <output id="status" role="status"></output>
+</aside>
+<main>{{article}}</main>
+<dialog id="viewer" aria-label="查看大图">
+  <img id="large" alt="">
+  <footer>
+    <output id="caption"></output>
+    <button id="previous" aria-label="上一张">←</button>
+    <button id="next" aria-label="下一张">→</button>
+    <button id="close">关闭</button>
+  </footer>
+</dialog>
+<template id="alternate">{{alternate}}</template>
+{{questions}}
+<template id="summary">{{summary}}</template>
+<script nonce="{{nonce}}">
+  const byId = id => document.getElementById(id)
+  const strip = byId('strip'), tools = byId('tools')
+  const initial = '{{mode}}'
+  const variants = { static: '', [initial]: strip.innerHTML, [initial === 'tap' ? 'swipe' : 'tap']: byId('alternate').innerHTML }
+  const story = byId('story')
+  const plainBody = story.innerText
+  const groups = Array.from(story.querySelectorAll('[data-photos]'), gallery => {
+    const stack = document.createElement('section')
+    gallery.querySelectorAll('img').forEach(image => {
+      const single = image.cloneNode(false)
+      single.style.cssText = 'display:block;max-width:100%;height:auto;margin:16px auto'
+      single.style.borderRadius = image.style.borderRadius
+      stack.append(single)
+    })
+    return { gallery, stack }
+  })
+  // Folding is for the reader only. Rebuild flat publication markup on copy.
+  const headings = 'h1,h2,h3,h4,h5,h6'
+  for (const title of Array.from(story.children).filter(node => node.matches(headings))) {
+    if (!title.nextElementSibling || title.nextElementSibling.matches(headings)) continue
+    const section = document.createElement('details')
+    section.open = true
+    const summary = document.createElement('summary')
+    title.before(section)
+    summary.append(title)
+    section.append(summary)
+    while (section.nextSibling && !section.nextSibling.matches?.(headings)) section.append(section.nextSibling)
+  }
+  const viewer = byId('viewer')
+  let position = 0, pictures = []
+  function zoom(index) {
+    position = (index + pictures.length) % pictures.length
+    const image = pictures[position]
+    byId('large').src = image.src
+    byId('large').alt = image.alt
+    byId('caption').textContent = (position + 1) + ' / ' + pictures.length + '　' + image.alt
+    byId('previous').hidden = byId('next').hidden = pictures.length < 2
+    if (!viewer.open) viewer.showModal()
+  }
+  byId('previous').onclick = () => zoom(position - 1)
+  byId('next').onclick = () => zoom(position + 1)
+  byId('close').onclick = () => viewer.close()
+  viewer.onkeydown = event => {
+    if (event.key === 'ArrowLeft') zoom(position - 1)
+    if (event.key === 'ArrowRight') zoom(position + 1)
+  }
+  let startX = 0
+  viewer.ontouchstart = event => { startX = event.touches[0].clientX }
+  viewer.ontouchend = event => {
+    const distance = event.changedTouches[0].clientX - startX
+    if (Math.abs(distance) > 50) zoom(position - Math.sign(distance))
+  }
+  const questions = Array.from(story.querySelectorAll('[data-question]'))
+  const answers = document.querySelectorAll('template[data-answers]')
+  function render(mode) {
+    questions.forEach((card, i) => {
+      const variant = ['tap', 'swipe', 'static'].indexOf(mode)
+      card.replaceChildren(answers[i].content.children[variant].cloneNode(true))
+    })
+    strip.innerHTML = variants[mode]
+    groups.forEach(({ gallery, stack }) => {
+      if (mode === 'static') gallery.replaceWith(stack)
+      else stack.replaceWith(gallery)
+    })
+    pictures = Array.from(document.querySelectorAll('main img')).filter(image => !image.closest('a'))
+    pictures.forEach((image, index) => {
+      image.tabIndex = 0
+      image.onclick = () => zoom(index)
+      image.onkeydown = event => { if (event.key === 'Enter') zoom(index) }
+    })
+    byId('reset').hidden = !variants[mode] && (!questions.length || mode === 'static')
+    document.querySelectorAll('[data-mode]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.mode === mode)))
+  }
+  render(initial)
+  byId('jump').hidden = byId('jump').options.length < 2
+  byId('jump').onchange = event => {
+    const title = byId(event.target.value)
+    const chapter = title?.closest('details')
+    if (chapter) chapter.open = true
+    title?.scrollIntoView()
+    event.target.selectedIndex = 0
+  }
+  byId('reset').onclick = () => {
+    render(document.querySelector('[data-mode][aria-pressed=true]').dataset.mode)
+    const first = strip.firstElementChild ? strip : questions[0]
+    first?.scrollIntoView()
+  }
+  byId('publish').onclick = event => {
+    tools.hidden = !tools.hidden
+    event.currentTarget.setAttribute('aria-expanded', String(!tools.hidden))
+    event.currentTarget.textContent = tools.hidden ? '公众号排版' : '返回阅读'
+    window.scrollTo(0,0)
+  }
+  document.querySelectorAll('[data-mode]').forEach(button => button.onclick = () => render(button.dataset.mode))
+  async function copy(text, html) {
+    // A local file may not have permission to use the asynchronous clipboard.
+    let copied = false
+    function listener(event) {
+      if (!event.clipboardData) return
+      event.preventDefault()
+      event.clipboardData.setData('text/plain', text)
+      if (html) event.clipboardData.setData('text/html', html)
+      copied = true
+    }
+    document.addEventListener('copy', listener)
+    try { document.execCommand('copy') } catch {} finally { document.removeEventListener('copy', listener) }
+    if (copied) return
+    if (!html) return navigator.clipboard.writeText(text)
+    return navigator.clipboard.write([new ClipboardItem({
+      'text/plain': new Blob([text], { type:'text/plain' }),
+      'text/html': new Blob([html], { type:'text/html' }),
+    })])
+  }
+  document.querySelectorAll('[data-copy]').forEach(button => button.onclick = async () => {
+    const kind = button.dataset.copy
+    let html = '', text = kind === 'title' ? document.title : byId('summary').content.textContent
+    if (kind === 'article') {
+      const root = document.querySelector('main>section').cloneNode(true)
+      if (!byId('include').checked) root.querySelector('#front').remove()
+      root.querySelectorAll('details,summary').forEach(node => node.replaceWith(...node.childNodes))
+      root.querySelectorAll('img[tabindex]').forEach(node => node.removeAttribute('tabindex'))
+      root.querySelectorAll('[data-photos]').forEach(node => node.removeAttribute('data-photos'))
+      root.querySelectorAll('[data-question]').forEach(node => node.removeAttribute('data-question'))
+      root.querySelectorAll('[id]').forEach(node => node.removeAttribute('id'))
+      html = root.outerHTML
+      text = (byId('include').checked ? document.title + '\n\n' : '') + plainBody
+    }
+    try {
+      await copy(text, html)
+      byId('status').textContent = '已' + button.textContent
+    } catch {
+      byId('status').textContent = '浏览器未能访问剪贴板，请手动选择内容后复制。'
+    }
+  })
+</script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+.modal:has(.omnix-settings) { width: min(468px, calc(100vw - 28px)); }
+.omnix-settings, .model-fields, .model-id-row label, .model-effort, .model-fields > label, .model-secret {
+  display: grid; min-width: 0; gap: 7px; font-size: 13px;
+}
+.omnix-settings { gap: 14px; grid-template-columns: minmax(0,1fr); }
+.omnix-settings .lg-entry, .omnix-settings .lg-select { width: 100%; min-width: 0; }
+.omnix-settings .lg-entry input { font-size: 13px; }
+.omnix-settings .model-provider, .model-presets, .model-secret > div, .model-secret label, .omnix-settings footer {
+  display: flex; align-items: center; gap: 7px;
+}
+.omnix-settings .model-provider { color: var(--primary); }
+.omnix-settings .model-provider button { margin-left: auto; flex-shrink: 0; }
+.model-fields { gap: 14px; grid-template-columns: minmax(0,1fr); }
+.model-id-row { display: flex; gap: 10px; }
+.model-id-row label { flex: 1; }
+.model-effort { width: 112px; }
+.model-presets { flex-wrap: wrap; margin-top: -6px; color: var(--muted); font-size: 11px; }
+.model-presets button { border-radius: 8px; background: var(--secondary); padding: 3px 7px; }
+.model-presets button:is(:hover,[aria-pressed=true]) { color: var(--primary); background: var(--accent-soft); }
+.model-secret button { margin-left: auto; font-size: 12px; color: var(--primary); }
+.omnix-settings :is(p,small) { color: var(--muted); line-height: 1.65; font-size: 12px; }
+.omnix-settings footer { justify-content: space-between; border-top: 1px solid var(--line); padding-top: 14px; }
+.omnix-settings footer button { flex-shrink: 0; }

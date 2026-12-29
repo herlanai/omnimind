@@ -1,4 +1,4 @@
-import { Dialog as RanyeDialog } from '@openvibekit/ranyeui'
+import { Dialog as LiquidDialog } from '@liquiduikit/react'
 import type { ReactNode } from 'react'
 
 export function Dialog({ title, onClose, children, notice }: {
@@ -8,9 +8,9 @@ export function Dialog({ title, onClose, children, notice }: {
   notice?: string
 }) {
   return (
-    <RanyeDialog title={title} open closeLabel="关闭" className="modal" onOpenChange={(open) => { if (!open) onClose() }}>
+    <LiquidDialog title={title} open closeLabel="关闭" className="modal" onOpenChange={(open) => { if (!open) onClose() }}>
       {children}
       {notice && <div className="dialog-notice" role="status">{notice}</div>}
-    </RanyeDialog>
+    </LiquidDialog>
   )
 }

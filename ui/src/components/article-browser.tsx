@@ -1,4 +1,4 @@
-import { Input } from '@openvibekit/ranyeui'
+import { Input } from '@/components/ui/liquid'
 import { useState } from 'react'
 import { ExternalLink, ArrowLeft } from 'lucide-react'
 import { rpc } from '@/lib/studio'

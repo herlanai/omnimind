@@ -1,86 +1,134 @@
-import { useEffect, useState } from 'react'
-import { Input, Select } from '@openvibekit/ranyeui'
-import { rpc } from '@/lib/studio'
+import { useState } from 'react'
+import { Check, ChevronDown, Image, KeyRound, RotateCcw, Sparkles } from 'lucide-react'
+import { Input, SegmentedControl, Select } from '@/components/ui/liquid'
+import { Button } from '@/components/ui/button'
+import { rpc, type AISettings } from '@/lib/studio'
+import './model-controls.css'
 
-export type ModelChoice = { model: string; effort: string }
-type Catalog = {
-  models: { id: string; name: string; efforts?: string[] }[]
-  efforts?: string[]
+export type AssistantMode = 'edit' | 'chat' | 'image'
+export const effortLabels: Record<string, string> = { '': '模型默认', low: '低', medium: '中', high: '高', max: '最高' }
+
+export function ModelControls({ ai, mode, onMode, onSettings, disabled }: {
+  ai: AISettings
+  mode: AssistantMode
+  onMode: (mode: AssistantMode) => void
+  onSettings: (image: boolean) => void
+  disabled: boolean
+}) {
+  const image = mode === 'image'
+  const model = image ? ai.imageModel : ai.model
+  return <div className="model-controls">
+    <div className="composer-select">
+      <Select disabled={disabled} aria-label="助手模式" value={mode} onChange={event => onMode(event.currentTarget.value as AssistantMode)}>
+        <option value="edit">创作</option>
+        <option value="chat">问答</option>
+        <option value="image">生图</option>
+      </Select>
+    </div>
+    <Button type="button" variant="ghost" size="sm" className="model-settings-button"
+      title={'OmniX · ' + model} aria-label={'模型设置 · ' + model} onClick={() => onSettings(image)}>
+      <span>{model}</span><ChevronDown size={12} />
+    </Button>
+  </div>
 }
 
-export const effortLabels: Record<string, string> = { '': '默认', low: '低', medium: '中', high: '高' }
-const levels = ['', 'low', 'medium', 'high']
-
-export function preference(key: string) {
-  try { return localStorage.getItem('omnimind.ai.' + key) || '' } catch { return '' }
+const defaults = {
+  baseURL: 'https://api.deepseek.com',
+  model: 'deepseek-flash',
+  imageModel: 'doubao-seedream-5-5-261028',
+  imageEndpoint: 'https://ark.cn-beijing.volces.com/api/v3/images/generations',
 }
 
-export function remember(key: string, value: string) {
-  try { localStorage.setItem('omnimind.ai.' + key, value) } catch { /* Session state still works. */ }
-}
-
-export function useModelChoice(agent: string) {
-  const [catalog, setCatalog] = useState<{ agent: string; data: Catalog; failed?: boolean }>()
-  const [choices, setChoices] = useState<Record<string, ModelChoice>>({})
-  useEffect(() => {
-    if (!agent) return
-    const controller = new AbortController()
-    rpc<Catalog>('agent.models', { agent }, controller.signal).then(data => {
-      if (!controller.signal.aborted) setCatalog({ agent, data })
-    }).catch(() => {
-      if (!controller.signal.aborted) setCatalog({ agent, data: { models: [] }, failed: true })
-    })
-    return () => controller.abort()
-  }, [agent])
-
-  const active = catalog?.agent === agent ? catalog : undefined
-  const models = active?.data.models ?? []
-  const saved = choices[agent] ?? { model: preference(agent + '.model'), effort: preference(agent + '.effort') }
-  const selected = models.find(item => item.id === saved.model)
-  const supported = selected ? selected.efforts : active?.data.efforts
-  const effort = supported?.includes(saved.effort) ? saved.effort : ''
-  const choice = { model: saved.model, effort }
-
-  function update(next: ModelChoice) {
-    setChoices(previous => ({ ...previous, [agent]: next }))
-    remember(agent + '.model', next.model)
-    remember(agent + '.effort', next.effort)
+export function ModelSettings({ settings, image, onSaved }: {
+  settings: AISettings
+  image: boolean
+  onSaved: (settings: AISettings) => void
+}) {
+  const [drawing, setDrawing] = useState(image)
+  const [draft, setDraft] = useState({
+    model: settings.model, effort: settings.effort || '', baseURL: settings.baseURL,
+    imageModel: settings.imageModel, imageEndpoint: settings.imageEndpoint,
+    apiKey: '', imageKey: '', clearKey: false, clearImageKey: false,
+  })
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(settings.warning || '')
+  const model = drawing ? 'imageModel' : 'model'
+  const address = drawing ? 'imageEndpoint' : 'baseURL'
+  const secret = drawing ? 'imageKey' : 'apiKey'
+  const clear = drawing ? 'clearImageKey' : 'clearKey'
+  const source = drawing ? settings.imageKeySource : settings.keySource
+  const changed = settings[address] !== draft[address].trim()
+  const hasKey = !changed && source && !draft[clear]
+  const environment = drawing ? 'ARK_API_KEY' : 'DEEPSEEK_API_KEY'
+  const keyHint = hasKey ? source === 'env' ? '正在使用 ' + environment : '已保存，留空保留原密钥'
+    : draft[clear] ? '保存后移除本机密钥' : '输入 API Key'
+  function update(patch: Partial<typeof draft>) {
+    setError('')
+    setDraft(old => ({ ...old, ...patch }))
   }
 
-  const valid = !choice.model || /^[a-zA-Z0-9][a-zA-Z0-9_./:@+-]{0,127}$/.test(choice.model)
-  return { choice, models, supported, update, valid, loading: !!agent && !active, failed: active?.failed }
-}
+  async function save() {
+    if (busy) return
+    for (const isImage of [false, true]) {
+      const id = isImage ? draft.imageModel : draft.model
+      if (!/^[a-zA-Z0-9][a-zA-Z0-9_./:@+-]{0,127}$/.test(id.trim())) {
+        setDrawing(isImage)
+        setError('请输入有效的模型 ID')
+        return
+      }
+    }
+    setBusy(true)
+    try { onSaved(await rpc<AISettings>('ai.configure', draft)) }
+    catch (err) { setError(err instanceof Error ? err.message : '保存设置失败') }
+    finally { setBusy(false) }
+  }
 
-export function ModelControls({ settings }: { settings: ReturnType<typeof useModelChoice> }) {
-  const { choice, models, supported, update, loading, failed, valid } = settings
-  const [custom, setCustom] = useState(false)
-  const manual = custom || !!choice.model && !models.some(item => item.id === choice.model)
-  if (loading) return <div className="model-loading" role="status">正在读取模型…</div>
-  return <>
-    <div className="model-controls">
-      <div className="composer-select">
-        <Select aria-label="模型" title={choice.model || '使用 CLI 默认模型'} value={manual ? '*' : choice.model}
-          onChange={event => {
-            const model = event.currentTarget.value
-            setCustom(model === '*')
-            update({ ...choice, model: model === '*' ? '' : model })
-          }}>
-          <option value="">默认模型</option>
-          {models.map(item => <option value={item.id} key={item.id}>{item.name || item.id}</option>)}
-          <option value="*">自定义模型…</option>
-        </Select>
+  return <form className="modal-content omnix-settings" autoComplete="off" onSubmit={event => { event.preventDefault(); void save() }}>
+    <SegmentedControl aria-label="模型类别" value={drawing ? 'image' : 'text'}
+      items={[{ value: 'text', label: '文字与视觉' }, { value: 'image', label: '图片生成' }]}
+      onValueChange={next => { setDrawing(next === 'image'); setError('') }} />
+    <div className="model-provider">
+      {drawing ? <Image size={17} /> : <Sparkles size={17} />}
+      <strong>{drawing ? 'OmniX · 方舟 Seedream' : 'OmniX · DeepSeek 兼容接口'}</strong>
+      <Button variant="ghost" size="sm" type="button" onClick={() => update({
+        [model]: defaults[model], [address]: defaults[address], [secret]: '', [clear]: false, ...(!drawing && { effort: '' }),
+      })}><RotateCcw size={13} />恢复默认</Button>
+    </div>
+    <div key={model} className="model-fields">
+      <div className="model-id-row">
+        <label>模型 ID
+          <Input required value={draft[model]} onChange={e => update({ [model]: e.target.value })} maxLength={128} spellCheck={false}
+            placeholder={defaults[model]} aria-label={drawing ? '图片模型 ID' : '文字模型 ID'} />
+        </label>
+        {!drawing && <div className="model-effort">推理强度
+          <Select aria-label="推理强度" value={draft.effort} onChange={e => update({ effort: e.target.value })}>
+            {['', 'low', 'high', 'max'].map(value => <option key={value} value={value}>{effortLabels[value]}</option>)}
+          </Select>
+        </div>}
       </div>
-      <div className="composer-select effort-select">
-        <Select aria-label="思考强度" value={choice.effort} onChange={event => update({ ...choice, effort: event.target.value })}>
-          {levels.map(level => <option key={level} value={level} disabled={!!level && !supported?.includes(level)}>
-            {level ? '思考 · ' + effortLabels[level] : '默认思考'}
-          </option>)}
-        </Select>
+      {!drawing && <div className="model-presets">
+        {['deepseek-flash', 'deepseek-v4-pro'].map(id =>
+          <button type="button" key={id} aria-pressed={draft.model === id} onClick={() => update({ model: id })}>{id}</button>)}
+        <span>也可直接输入自定义 ID</span>
+      </div>}
+      <label>{drawing ? '图片生成接口地址' : '服务地址 · Base URL'}
+        <Input required type="url" spellCheck={false} maxLength={1024} placeholder={defaults[address]}
+          value={draft[address]} onChange={e => update({ [address]: e.target.value, [secret]: '', [clear]: false })} />
+      </label>
+      <div className="model-secret">
+        <div><label htmlFor="model-secret"><KeyRound size={13} />API Key</label>
+          {source === 'saved' && !changed && <button type="button"
+            onClick={() => update({ [secret]: '', [clear]: !draft[clear] })}>{draft[clear] ? '撤销移除' : '移除密钥'}</button>}
+        </div>
+        <Input id="model-secret" type="password" autoComplete="new-password" maxLength={4096}
+          value={draft[secret]} placeholder={keyHint} onChange={e => update({ [secret]: e.target.value, [clear]: false })} />
+        {changed && source && <small>服务地址已更改，请重新填写密钥。保存后原地址的本机密钥会被移除。</small>}
       </div>
     </div>
-    {manual && <Input className="model-id" aria-label="自定义模型 ID" placeholder="输入模型 ID" maxLength={128}
-      value={choice.model} aria-invalid={!valid} onChange={event => update({ ...choice, model: event.target.value.trim() })} />}
-    {!valid && <div className="model-loading" role="alert">请检查模型 ID 格式</div>}
-    {failed && <div className="model-loading" role="status">读取失败，可使用默认模型或输入模型 ID</div>}
-  </>
+    <p>{drawing ? '图片会自动加入项目素材库。带附件生图时，文字模型会先整理提示词。' : '创作和问答会把作品内容、近期对话及附件发给所选模型。识图需要模型支持视觉输入。'}</p>
+    {error && <div className="editor-form-error" role="alert">{error}</div>}
+    <footer><small>密钥仅保存在本机配置文件中</small>
+      <Button type="submit" disabled={busy}><Check size={15} />{busy ? '保存中…' : '保存设置'}</Button>
+    </footer>
+  </form>
 }

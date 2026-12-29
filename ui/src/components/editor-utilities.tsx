@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useEditorState, type Editor } from '@tiptap/react'
 import { ArrowDown, ArrowUp, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/liquid'
 import type { EditorPanel } from './editor-toolbar'
 
 export function EditorUtility({ editor, panel, onClose }: { editor: Editor; panel: EditorPanel; onClose: () => void }) {
@@ -81,7 +82,7 @@ function FindPanel({ editor, onClose }: { editor: Editor; onClose: () => void })
   }
   return <div className="editor-contextbar editor-find" role="search" aria-label="查找替换"
     onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); onClose(); editor.commands.focus() } }}>
-    <input className="utility-input" autoFocus aria-label="查找文字" placeholder="查找文字" value={query}
+    <Input className="utility-input" autoFocus aria-label="查找文字" placeholder="查找文字" value={query}
       onChange={(event) => { setQuery(event.currentTarget.value); setActive(-1) }}
       onKeyDown={(event) => {
         if (event.key === 'Enter') { event.preventDefault(); jump(event.shiftKey ? -1 : 1) }
@@ -89,7 +90,7 @@ function FindPanel({ editor, onClose }: { editor: Editor; onClose: () => void })
     <span role="status">{current ? `${active + 1} / ${matches.length}` : `${matches.length} 处`}</span>
     <Button variant="ghost" size="icon" aria-label="上一处" disabled={!matches.length} onClick={() => jump(-1)}><ArrowUp size={14} /></Button>
     <Button variant="ghost" size="icon" aria-label="下一处" disabled={!matches.length} onClick={() => jump(1)}><ArrowDown size={14} /></Button>
-    <input className="utility-input" aria-label="替换为" placeholder="替换为" value={replacement} onChange={(event) => setReplacement(event.currentTarget.value)} />
+    <Input className="utility-input" aria-label="替换为" placeholder="替换为" value={replacement} onChange={(event) => setReplacement(event.currentTarget.value)} />
     <Button variant="outline" size="sm" disabled={!current} onClick={() => replace(false)}>替换</Button>
     <Button variant="outline" size="sm" disabled={!matches.length} onClick={() => replace(true)}>全部替换</Button>
     <Button variant="ghost" size="icon" aria-label="关闭查找" onClick={onClose}><X size={15} /></Button>

@@ -17,7 +17,9 @@ import (
 	"github.com/herlanai/omnigo/omniweb"
 )
 
-//go:embed web
+// Include Vite chunks such as __vite-browser-external-*.js used by PPT export.
+//
+//go:embed all:web
 var bundle embed.FS
 
 func main() {
@@ -56,7 +58,8 @@ func run(preview bool, root string) error {
 	}
 	assets = generatedAssets{FS: assets, root: root}
 	agentContext, stopAgents := context.WithCancel(context.Background())
-	api := &API{store: &Store{root: root}, agentContext: agentContext}
+	api := &API{store: &Store{root: root, mediaWake: make(chan struct{}, 1)}, agentContext: agentContext}
+	api.jobWorkers.Go(func() { api.store.runMediaIndex(agentContext) })
 	for _, path := range flag.Args() {
 		if absolute, err := filepath.Abs(path); err == nil {
 			api.queueMarkdown(absolute)
@@ -78,8 +81,8 @@ func run(preview bool, root string) error {
 	defer func() { detachChrome() }()
 	app, err := omnigo.New(omnigo.Options{
 		Name: "omnimind", Assets: assets, Streams: streams,
+		OnOpenFile: api.queueMarkdown,
 		OnReady: func(*omnigo.Application) {
-			installFileOpen(api.queueMarkdown)
 			offset, detach := installWindowChrome()
 			api.sidebarOffset.Store(int64(offset))
 			detachChrome = detach

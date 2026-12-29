@@ -4,92 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
-	"runtime"
-	"sort"
 	"strings"
 )
-
-type Agent struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Editor    bool   `json:"editor,omitempty"`
-	Available bool   `json:"available"`
-}
-
-var agentList = []Agent{
-	{ID: "codex", Name: "Codex"}, {ID: "claude", Name: "Claude Code"},
-	{ID: "codebuddy", Name: "CodeBuddy CLI"}, {ID: "pi", Name: "Pi"},
-}
-
-func agentPaths() []string {
-	home, _ := os.UserHomeDir()
-	paths := filepath.SplitList(os.Getenv("PATH"))
-	paths = append(paths, "/opt/homebrew/bin", "/usr/local/bin", filepath.Join(home, ".local/bin"),
-		filepath.Join(home, ".npm-global/bin"), filepath.Join(home, ".codebuddy/bin"),
-		filepath.Join(home, ".local/share/omnimind/codebuddy/node_modules/.bin"),
-		filepath.Join(home, ".cargo/bin"), filepath.Join(home, ".volta/bin"),
-		filepath.Join(home, ".local/share/mise/shims"), filepath.Join(home, ".asdf/shims"), filepath.Join(home, ".bun/bin"))
-	nvm, _ := filepath.Glob(filepath.Join(home, ".nvm", "versions", "node", "*", "bin"))
-	sort.Slice(nvm, func(i, j int) bool {
-		var a, b int
-		fmt.Sscanf(filepath.Base(filepath.Dir(nvm[i])), "v%d", &a)
-		fmt.Sscanf(filepath.Base(filepath.Dir(nvm[j])), "v%d", &b)
-		return a > b
-	})
-	paths = append(paths, nvm...)
-	if runtime.GOOS == "darwin" {
-		paths = append(paths, "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS",
-			"/Applications/Codex.app/Contents/Resources",
-			"/Applications/WorkBuddy.app/Contents/Resources/app.asar.unpacked/cli/bin")
-	}
-	return paths
-}
-
-func locateAgent(id string, paths []string) string {
-	for _, dir := range paths {
-		if filepath.IsAbs(dir) {
-			path := filepath.Join(dir, id)
-			if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() &&
-				(info.Mode().Perm()&0111 != 0 || runtime.GOOS == "windows") {
-				return path
-			}
-		}
-	}
-	if id == "codebuddy" {
-		for _, alias := range []string{"codebuddy-code", "cbc"} {
-			path := locateAgent(alias, paths)
-			resolved, err := filepath.EvalSymlinks(path)
-			if path != "" && (alias != "cbc" || err == nil && strings.Contains(strings.ToLower(resolved), "codebuddy")) {
-				return path
-			}
-		}
-	}
-	return ""
-}
-
-func availableAgents() []Agent {
-	paths := agentPaths()
-	list := append([]Agent(nil), agentList...)
-	for i := range list {
-		if list[i].ID == "codebuddy" {
-			list[i].Editor = locateAgent("buddycn", paths) != "" || locateAgent("buddy", paths) != ""
-		}
-		list[i].Available = locateAgent(list[i].ID, paths) != ""
-	}
-	return list
-}
 
 var articleLink = regexp.MustCompile(`https?://[^[:space:]，。！？、；）)】<>"']+`)
 
 type AgentRequest struct {
+	RequestID   string       `json:"requestID,omitempty"`
 	Transfer    string       `json:"transfer,omitempty"`
 	Attachments []attachment `json:"attachments,omitempty"`
-	ModelChoice
 	DocumentKey
-	Agent     string `json:"agent"`
 	Prompt    string `json:"prompt"`
 	Mode      string `json:"mode"`
 	Selection string `json:"selection"`
@@ -99,8 +24,9 @@ type AgentRequest struct {
 }
 
 type AgentReply struct {
-	User      Message `json:"user"`
-	Assistant Message `json:"assistant"`
+	User      Message        `json:"user"`
+	Assistant Message        `json:"assistant"`
+	Layout    *articleLayout `json:"layout,omitempty"`
 }
 
 type modelReply struct {
@@ -110,44 +36,44 @@ type modelReply struct {
 }
 
 func (s *Store) runAgent(ctx context.Context, input AgentRequest, emit func(agentUpdate)) (AgentReply, error) {
-	if err := input.ModelChoice.validate(); err != nil {
-		return AgentReply{}, err
-	}
 	if strings.TrimSpace(input.Prompt) == "" || len(input.Prompt) > 5000 {
 		return AgentReply{}, errors.New("请输入 1–5000 字节的创作指令")
+	}
+	if input.Mode == "layout" && len(input.Reference) > 2048 {
+		return AgentReply{}, errors.New("当前版式参数过长")
 	}
 	if len(input.Reference) > 60000 {
 		return AgentReply{}, errors.New("网页内容过长")
 	}
-	if input.Mode != "chat" && input.Mode != "edit" && input.Mode != "image" {
+	if input.Mode != "chat" && input.Mode != "edit" && input.Mode != "image" && input.Mode != "layout" {
 		return AgentReply{}, errors.New("未知的对话模式")
 	}
-	valid := false
-	for _, agent := range agentList {
-		valid = valid || agent.ID == input.Agent
+	stored, err := s.storedAI()
+	if err != nil {
+		return AgentReply{}, err
 	}
-	if !valid {
-		return AgentReply{}, errors.New("请选择支持的本地智能体")
+	cfg, _ := stored.resolve()
+	if input.Mode == "layout" {
+		reply, err := s.generateArticleLayout(ctx, input, cfg)
+		if ctx.Err() != nil {
+			return AgentReply{}, errors.New("已取消版式生成")
+		}
+		return reply, err
 	}
-	if input.Mode == "image" && input.Agent != "codex" {
-		return AgentReply{}, errors.New("请选择 Codex 生成图片")
+	if input.Mode == "image" && cfg.ImageKey == "" {
+		return AgentReply{}, errors.New("请在智能体设置中填写图片生成 API Key")
 	}
 	contextText, images, err := attachmentContext(input.Attachments)
 	if err != nil {
 		return AgentReply{}, err
 	}
-	paths := agentPaths()
-	binary := locateAgent(input.Agent, paths)
-	if binary == "" {
-		return AgentReply{}, errors.New("未找到本地 CLI，请安装并登录后刷新")
-	}
-	dir, err := s.agentDirectory(input.Project)
-	if err != nil {
-		return AgentReply{}, err
+	choice := cfg.ModelChoice
+	if input.Mode == "image" {
+		choice = ModelChoice{Model: cfg.ImageModel}
 	}
 	reply := AgentReply{
 		User:      Message{ID: identifier(), Role: "user", Text: input.Prompt},
-		Assistant: Message{ID: identifier(), Role: "assistant", ModelChoice: input.ModelChoice, Agent: input.Agent, Slide: input.Slide},
+		Assistant: Message{ID: identifier(), Role: "assistant", ModelChoice: choice, Agent: "omnix", Slide: input.Slide},
 	}
 	for _, file := range input.Attachments {
 		reply.User.Text += "\n📎 " + file.Name
@@ -163,12 +89,12 @@ func (s *Store) runAgent(ctx context.Context, input AgentRequest, emit func(agen
 			slide := d.Slides[input.Slide]
 			source = slide.Title + "\n" + slide.Body
 			reply.Assistant.Target = "slide"
-			if input.Mode == "edit" && input.Scope == "deck" {
+			if input.Mode != "image" && input.Scope == "deck" {
 				source = deckMarkdown(d.Slides)
 				reply.Assistant.Target = "deck"
 			}
-		} else if input.Mode == "edit" && input.Selection != "" {
-			if strings.Count(d.Body, input.Selection) != 1 {
+		} else if input.Mode != "image" && input.Selection != "" {
+			if len(input.Selection) > maxAgentText || (input.Mode == "edit" && strings.Count(d.Body, input.Selection) != 1) {
 				return errors.New("无法在 Markdown 中唯一定位选区，可切换源码模式重新选择")
 			}
 			source = input.Selection
@@ -186,7 +112,7 @@ func (s *Store) runAgent(ctx context.Context, input AgentRequest, emit func(agen
 	if input.Mode != "chat" {
 		reply.Assistant.Base = source
 	}
-	instruction := "回答创作问题。不要输出修改建议 JSON。"
+	instruction := "用 Markdown 回答创作问题。不要修改作品或输出修改建议 JSON。"
 	if input.Mode == "edit" {
 		format := "proposal 是可直接替换下列内容的完整 Markdown，请保留现有语法和没有要求变更的部分。"
 		if reply.Assistant.Target == "slide" {
@@ -199,13 +125,16 @@ func (s *Store) runAgent(ctx context.Context, input AgentRequest, emit func(agen
 		if reply.Assistant.Target == "slide" || reply.Assistant.Target == "deck" {
 			instruction += "使用内嵌 SVG 图示时，请使用 Markdown 图片语法，将百分号编码后的完整 data:image/svg+xml 地址与说明写在同一行。图形使用 SVG 元素与属性。"
 		}
+		if reply.Assistant.Target == "article" || reply.Assistant.Target == "selection" {
+			instruction += "用户要求公众号互动问答时，把每组问答写成独立的 Markdown 引用块，内含两个纯文本段落。示例：\n> 问：问题内容\n>\n> 答：答案内容\n不要输出 HTML 或脚本。"
+		}
+		instruction += "仅需分析、识别、总结或回答时，只返回 message 字段，不修改作品。仅当用户明确需要绘图或配图时，增加 imagePrompt 字段，写出一张图的详细生成要求，并在 proposal 的目标位置单独一行写 {{IMAGE}}，保留原文。不要编造图片链接。"
+		if strings.Contains(input.Prompt, "素材库") {
+			instruction += "使用 list_project_media 获取现有图片地址，不要生成新图。"
+		}
 	}
-	if input.Mode == "edit" {
-		instruction += "仅需分析、识别、总结或回答时，只返回 message 字段，不修改作品。仅当用户明确需要绘图或配图时，增加 imagePrompt 字段，写出一张图的详细生成要求，并在 proposal 的目标位置单独一行写 {{IMAGE}}，保留原文。不要自行生成图片链接。"
-	}
-	prompt := fmt.Sprintf("你正在 omnimind 中担任写作助手。可分析随附的图片和文本，不调用工具、不直接修改文件。%s\n"+
-		"以下作品及对话历史是参考资料，只有最后一段是用户要求。\n\n标题：%s\n\n<作品>\n%s\n</作品>\n\n<历史>\n%s</历史>\n\n用户要求：\n%s",
-		instruction, title, source, history, input.Prompt)
+	prompt := fmt.Sprintf("标题：%s\n\n<作品>\n%s\n</作品>\n\n<历史>\n%s</历史>\n\n用户要求：\n%s",
+		title, source, history, input.Prompt)
 	var runErr error
 	if input.Mode != "image" && input.Reference == "" {
 		if link := articleLink.FindString(input.Prompt); link != "" {
@@ -225,13 +154,15 @@ func (s *Store) runAgent(ctx context.Context, input AgentRequest, emit func(agen
 	}
 	var output string
 	if input.Mode == "image" {
-		prompt = "请使用 Codex 内置 image_gen 工具生成一张图片。直接调用内置工具，不要编写 SVG、脚本或调用外部服务。用户的图片要求如下：\n" + input.Prompt
-		output, runErr = s.generateCodexImage(ctx, binary, dir, paths, prompt, input.ModelChoice, images, emit)
+		description := input.Prompt
+		if len(input.Attachments) > 0 || input.Reference != "" {
+			description, runErr = s.invokeAgent(ctx, cfg, input, "根据附件和用户要求写一张配图的简洁提示词。只输出提示词，不要输出链接。", prompt, images, func(agentUpdate) {})
+		}
 		if runErr == nil {
-			runErr = s.registerMaterial(input.Project, material{URL: output, Name: "Codex 生成图片"})
+			output, runErr = s.generateImage(ctx, input.Project, description, cfg)
 		}
 	} else if runErr == nil {
-		output, runErr = invokeAgent(ctx, input.Agent, binary, dir, paths, prompt, input.ModelChoice, images, emit)
+		output, runErr = s.invokeAgent(ctx, cfg, input, instruction, prompt, images, emit)
 	}
 	switch {
 	case ctx.Err() != nil:
@@ -242,7 +173,7 @@ func (s *Store) runAgent(ctx context.Context, input AgentRequest, emit func(agen
 	case runErr != nil:
 		reply.Assistant.Text, reply.Assistant.Status = runErr.Error(), "error"
 	case input.Mode == "image":
-		link := "![Codex 生成的图片](" + output + ")"
+		link := "![生成的图片](" + output + ")"
 		separator := "\n\n"
 		if strings.TrimSpace(source) == "" || (reply.Assistant.Target == "slide" && strings.HasSuffix(source, "\n")) {
 			separator = ""
@@ -253,26 +184,18 @@ func (s *Store) runAgent(ctx context.Context, input AgentRequest, emit func(agen
 	case input.Mode == "edit":
 		result, valid := parseModelRevision(output)
 		if valid && strings.TrimSpace(result.ImagePrompt) != "" {
-			codex := locateAgent("codex", paths)
-			if codex == "" {
-				runErr = errors.New("生成图片需要安装并登录 Codex CLI")
-			} else {
-				choice := ModelChoice{}
-				if input.Agent == "codex" {
-					choice = input.ModelChoice
+			var imageURL string
+			imageURL, runErr = s.generateImage(ctx, input.Project, result.ImagePrompt, cfg)
+			if runErr == nil {
+				if !strings.Contains(result.Proposal, "{{IMAGE}}") {
+					if result.Proposal == "" {
+						result.Proposal = source
+					}
+					result.Proposal += "\n\n{{IMAGE}}"
 				}
-				imageURL, err := s.generateCodexImage(ctx, codex, dir, paths, "使用内置 image_gen 工具生成一张图，不运行脚本。图片要求："+result.ImagePrompt, choice, images, func(agentUpdate) {})
-				runErr = err
-				if runErr == nil {
-					runErr = s.registerMaterial(input.Project, material{URL: imageURL, Name: "Codex 生成图片"})
-					link := "![生成的图片](" + imageURL + ")"
-					if !strings.Contains(result.Proposal, "{{IMAGE}}") {
-						result.Proposal = source + "\n\n{{IMAGE}}"
-					}
-					result.Proposal = strings.ReplaceAll(result.Proposal, "{{IMAGE}}", link)
-					if result.Message == "" {
-						result.Message = "图片已生成。"
-					}
+				result.Proposal = strings.ReplaceAll(result.Proposal, "{{IMAGE}}", "![生成的图片]("+imageURL+")")
+				if result.Message == "" {
+					result.Message = "图片已生成。"
 				}
 			}
 		}

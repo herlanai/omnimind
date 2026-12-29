@@ -60,10 +60,10 @@ func method[In, Out any](name string, run func(context.Context, In) (Out, error)
 
 type workbench struct {
 	Workspace
-	Agents        []Agent `json:"agents"`
-	Desktop       bool    `json:"desktop"`
-	TopInset      float64 `json:"topInset"`
-	SidebarOffset int64   `json:"sidebarOffset"`
+	AI            aiSettings `json:"ai"`
+	Desktop       bool       `json:"desktop"`
+	TopInset      float64    `json:"topInset"`
+	SidebarOffset int64      `json:"sidebarOffset"`
 }
 
 type createRequest struct {
@@ -99,7 +99,7 @@ func (a *API) endpoints() []endpoint {
 	return []endpoint{
 		method("studio.load", func(ctx context.Context, _ struct{}) (workbench, error) {
 			w, err := a.store.loadWorkspace(false)
-			result := workbench{Workspace: w, Agents: availableAgents(), Desktop: a.desktop != nil}
+			result := workbench{Workspace: w, AI: a.store.aiSettings(), Desktop: a.desktop != nil}
 			if a.desktop != nil {
 				result.TopInset = 38
 				result.SidebarOffset = a.sidebarOffset.Load()
@@ -116,13 +116,13 @@ func (a *API) endpoints() []endpoint {
 			return a.store.createDocument(in.Project, in.Kind)
 		}),
 		method("document.save", a.saveDocument),
+		method("document.delete", a.deleteDocument),
 		method("document.messages", a.store.conversation),
 		method("version.list", a.store.versions),
 		method("version.get", a.store.getVersion),
 		method("version.restore", a.store.restoreVersion),
 		method("window.presentation", a.presentation),
-		method("agent.models", listModels),
-		method("agent.list", func(_ context.Context, _ struct{}) ([]Agent, error) { return availableAgents(), nil }),
+		method("ai.configure", a.store.configureAI),
 		method("browser.read", readWeb),
 		method("browser.open", openWeb),
 		method("agent.run", a.startAgent),
@@ -132,6 +132,9 @@ func (a *API) endpoints() []endpoint {
 		method("media.import", a.importMedia),
 		method("media.add", a.addMedia),
 		method("media.list", a.store.listMedia),
+		method("media.search", a.store.searchMedia),
+		method("media.text", a.store.mediaText),
+		method("media.delete", a.store.deleteMedia),
 		method("markdown.open", a.openMarkdown),
 		method("markdown.pending", a.pendingMarkdown),
 		method("export.save", a.saveExport),
@@ -326,12 +329,20 @@ func (a *API) presentation(ctx context.Context, in presentationRequest) (bool, e
 	return changed, err
 }
 
+// A dialog may close while its run is still starting. Scope its watch and
+// cancel calls to that run, even when a subsequent run targets the same work.
+type agentJobKey struct {
+	DocumentKey
+	RequestID string `json:"requestID,omitempty"`
+}
+
 type agentJob struct {
-	cancel   context.CancelFunc
-	progress strings.Builder
-	changed  chan struct{}
-	result   agentResult
-	finished time.Time
+	requestID string
+	cancel    context.CancelFunc
+	progress  strings.Builder
+	changed   chan struct{}
+	result    agentResult
+	finished  time.Time
 }
 
 type agentResult struct {
@@ -340,7 +351,7 @@ type agentResult struct {
 	Error string     `json:"error,omitempty"`
 }
 
-func (a *API) startAgent(_ context.Context, input AgentRequest) (bool, error) {
+func (a *API) startAgent(requestCtx context.Context, input AgentRequest) (bool, error) {
 	if input.Transfer != "" {
 		var staged AgentRequest
 		if err := a.takeTransfer(input.Transfer, &staged); err != nil {
@@ -364,15 +375,28 @@ func (a *API) startAgent(_ context.Context, input AgentRequest) (bool, error) {
 	if active >= 4 {
 		return false, errors.New("智能体任务较多，请稍后重试")
 	}
+	// A queued request may arrive just after deletion. Check while holding the
+	// same lock used to delete the document and forget its cached result.
+	db, err := a.store.database()
+	if err != nil {
+		return false, err
+	}
+	var exists bool
+	if err := db.QueryRowContext(requestCtx, "SELECT EXISTS(SELECT 1 FROM documents WHERE project_id=? AND id=?)", input.Project, input.ID).Scan(&exists); err != nil {
+		return false, err
+	}
+	if !exists {
+		return false, errors.New("找不到作品")
+	}
 	ctx, cancel := context.WithCancel(a.agentContext)
-	job := &agentJob{cancel: cancel, changed: make(chan struct{})}
+	job := &agentJob{requestID: input.RequestID, cancel: cancel, changed: make(chan struct{})}
 	if a.jobs == nil {
 		a.jobs = make(map[DocumentKey]*agentJob)
 	}
 	a.jobs[input.DocumentKey] = job
 	a.jobWorkers.Add(1)
 	// The native HTTP server has a shorter write timeout than model requests.
-	// Run the CLI under the application's lifetime and report progress separately.
+	// Run OmniX under the application's lifetime and report progress separately.
 	go func() {
 		defer a.jobWorkers.Done()
 		defer cancel()
@@ -400,11 +424,11 @@ func (a *API) startAgent(_ context.Context, input AgentRequest) (bool, error) {
 
 // watchAgent replays the current text on connection, then pushes arriving
 // deltas. Heartbeats preserve the stream while the model is still thinking.
-func (a *API) watchAgent(ctx context.Context, key DocumentKey, out *omniweb.Channel[agentUpdate]) (agentResult, error) {
+func (a *API) watchAgent(ctx context.Context, key agentJobKey, out *omniweb.Channel[agentUpdate]) (agentResult, error) {
 	a.jobsMu.Lock()
-	job := a.jobs[key]
+	job := a.jobs[key.DocumentKey]
 	a.jobsMu.Unlock()
-	if job == nil {
+	if job == nil || job.requestID != key.RequestID {
 		return agentResult{Done: true, Error: "找不到智能体任务"}, nil
 	}
 	ticker := time.NewTicker(4 * time.Second)
@@ -440,10 +464,10 @@ func (a *API) watchAgent(ctx context.Context, key DocumentKey, out *omniweb.Chan
 	}
 }
 
-func (a *API) stopAgent(_ context.Context, key DocumentKey) (bool, error) {
+func (a *API) stopAgent(_ context.Context, key agentJobKey) (bool, error) {
 	a.jobsMu.Lock()
 	defer a.jobsMu.Unlock()
-	if job := a.jobs[key]; job != nil && job.finished.IsZero() {
+	if job := a.jobs[key.DocumentKey]; job != nil && job.requestID == key.RequestID && job.finished.IsZero() {
 		job.cancel()
 		return true, nil
 	}

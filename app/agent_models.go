@@ -4,11 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
-	"time"
+
+	ark "github.com/herlanai/omnix/pkg/imagegen/provider_ark"
+	deepseek "github.com/herlanai/omnix/pkg/llm/provider_deepseek"
 )
 
 type ModelChoice struct {
@@ -16,104 +20,141 @@ type ModelChoice struct {
 	Effort string `json:"effort,omitempty"`
 }
 
+type aiParameters struct {
+	ModelChoice
+	BaseURL       string `json:"baseURL"`
+	ImageModel    string `json:"imageModel"`
+	ImageEndpoint string `json:"imageEndpoint"`
+}
+
+// Only aiSettings is returned over the bridge. Keys never enter workspace data.
+type aiSettings struct {
+	aiParameters
+	KeySource      string `json:"keySource"`
+	ImageKeySource string `json:"imageKeySource"`
+	Warning        string `json:"warning,omitempty"`
+}
+
+type aiConfig struct {
+	aiParameters
+	APIKey   string `json:"apiKey,omitempty"`
+	ImageKey string `json:"imageKey,omitempty"`
+}
+
+type configureAI struct {
+	aiConfig
+	ClearKey      bool `json:"clearKey"`
+	ClearImageKey bool `json:"clearImageKey"`
+}
+
+var defaults = aiParameters{
+	ModelChoice:   ModelChoice{Model: "deepseek-flash"},
+	BaseURL:       deepseek.DefaultBaseURL,
+	ImageModel:    ark.DefaultModel,
+	ImageEndpoint: ark.DefaultEndpoint,
+}
+
 var modelID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_./:@+-]{0,127}$`)
 
-func (c ModelChoice) validate() error {
-	if c.Model != "" && !modelID.MatchString(c.Model) {
-		return errors.New("模型 ID 格式无效")
+func validEndpoint(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || len(raw) > 1024 || u.Hostname() == "" || u.User != nil || strings.ContainsAny(raw, "?#") {
+		return false
+	}
+	return u.Scheme == "https" || u.Scheme == "http" && (u.Hostname() == "localhost" || net.ParseIP(u.Hostname()).IsLoopback())
+}
+
+func (c *aiConfig) validate() error {
+	c.Model = strings.TrimSpace(c.Model)
+	c.ImageModel = strings.TrimSpace(c.ImageModel)
+	c.BaseURL = strings.TrimSuffix(strings.TrimRight(strings.TrimSpace(c.BaseURL), "/"), "/chat/completions")
+	c.ImageEndpoint = strings.TrimSpace(c.ImageEndpoint)
+	if !modelID.MatchString(c.Model) || !modelID.MatchString(c.ImageModel) {
+		return errors.New("请填写有效的文字和图片模型 ID")
 	}
 	switch c.Effort {
-	case "", "low", "medium", "high":
-		return nil
+	case "", "low", "high", "max":
 	default:
 		return errors.New("不支持的推理强度")
 	}
-}
-
-type modelOption struct {
-	ID      string   `json:"id"`
-	Name    string   `json:"name"`
-	Efforts []string `json:"efforts,omitempty"`
-}
-type modelCatalog struct {
-	Models  []modelOption `json:"models"`
-	Efforts []string      `json:"efforts,omitempty"`
-}
-
-func codexCatalog() modelCatalog {
-	home := os.Getenv("CODEX_HOME")
-	if home == "" {
-		user, _ := os.UserHomeDir()
-		home = filepath.Join(user, ".codex")
+	if !validEndpoint(c.BaseURL) || !validEndpoint(c.ImageEndpoint) {
+		return errors.New("服务地址需使用 HTTPS 或本机 HTTP，不能包含账号、查询参数或片段")
 	}
-	var cache struct {
-		Models []struct {
-			Slug       string
-			Display    string `json:"display_name"`
-			Visibility string
-			Levels     []struct{ Effort string } `json:"supported_reasoning_levels"`
+	c.APIKey, c.ImageKey = strings.TrimSpace(c.APIKey), strings.TrimSpace(c.ImageKey)
+	for _, key := range []string{c.APIKey, c.ImageKey} {
+		if len(key) > 4096 || strings.ContainsAny(key, "\r\n\x00") {
+			return errors.New("API Key 格式无效")
 		}
 	}
-	result := modelCatalog{Models: []modelOption{}, Efforts: []string{"low", "medium", "high"}}
-	data, err := os.ReadFile(filepath.Join(home, "models_cache.json"))
-	if err != nil || json.Unmarshal(data, &cache) != nil {
-		return result
-	}
-	for _, m := range cache.Models {
-		if m.Visibility != "list" || !modelID.MatchString(m.Slug) {
-			continue
-		}
-		option := modelOption{ID: m.Slug, Name: m.Display}
-		for _, level := range m.Levels {
-			option.Efforts = append(option.Efforts, level.Effort)
-		}
-		result.Models = append(result.Models, option)
-	}
-	return result
+	return nil
 }
 
-var supportedModels = regexp.MustCompile(`Currently supported:\s*\(([^)]+)\)`)
+func (s *Store) storedAI() (aiConfig, error) {
+	cfg := aiConfig{aiParameters: defaults}
+	raw, err := os.ReadFile(filepath.Join(s.root, "omnix.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return cfg, nil
+	}
+	if err != nil || json.Unmarshal(raw, &cfg) != nil || cfg.validate() != nil {
+		return aiConfig{aiParameters: defaults}, errors.New("模型配置无法读取，请重新保存设置")
+	}
+	return cfg, nil
+}
 
-func listModels(ctx context.Context, in struct {
-	Agent string `json:"agent"`
-}) (modelCatalog, error) {
-	result := modelCatalog{Models: []modelOption{}}
-	switch in.Agent {
-	case "codex":
-		return codexCatalog(), nil
-	case "claude", "codebuddy", "pi":
-	default:
-		return result, errors.New("未知智能体")
+// Never forward an environment key to a user-defined provider.
+func (c aiConfig) resolve() (aiConfig, aiSettings) {
+	view := aiSettings{aiParameters: c.aiParameters}
+	resolve := func(key *string, standard bool, env string) string {
+		if *key != "" {
+			return "saved"
+		}
+		if standard {
+			*key = strings.TrimSpace(os.Getenv(env))
+			if *key != "" {
+				return "env"
+			}
+		}
+		return ""
 	}
-	paths := agentPaths()
-	binary := locateAgent(in.Agent, paths)
-	if binary == "" {
-		return result, errors.New("未找到 CLI")
-	}
-	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
-	defer cancel()
-	out, err := agentCommand(ctx, binary, os.TempDir(), paths, "--help").Output()
+	view.KeySource = resolve(&c.APIKey, c.BaseURL == defaults.BaseURL, "DEEPSEEK_API_KEY")
+	view.ImageKeySource = resolve(&c.ImageKey, c.ImageEndpoint == defaults.ImageEndpoint, "ARK_API_KEY")
+	return c, view
+}
+
+func (s *Store) aiSettings() aiSettings {
+	cfg, err := s.storedAI()
+	_, view := cfg.resolve()
 	if err != nil {
-		return result, errors.New("无法读取 CLI 模型选项")
+		view.Warning = err.Error()
 	}
-	help := string(out)
-	if strings.Contains(help, "--effort ") || in.Agent == "pi" && strings.Contains(help, "--thinking ") {
-		result.Efforts = []string{"low", "medium", "high"}
+	return view
+}
+
+func (s *Store) configureAI(_ context.Context, in configureAI) (aiSettings, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cfg := in.aiConfig
+	if err := cfg.validate(); err != nil {
+		return aiSettings{}, err
 	}
-	var ids []string
-	if in.Agent == "claude" {
-		ids = []string{"sonnet", "opus", "haiku"}
+	old, _ := s.storedAI()
+	if in.ClearKey {
+		cfg.APIKey = ""
+	} else if cfg.APIKey == "" && cfg.BaseURL == old.BaseURL {
+		cfg.APIKey = old.APIKey
 	}
-	if in.Agent == "codebuddy" {
-		if match := supportedModels.FindStringSubmatch(help); match != nil {
-			ids = strings.Split(match[1], ",")
-		}
+	if in.ClearImageKey {
+		cfg.ImageKey = ""
+	} else if cfg.ImageKey == "" && cfg.ImageEndpoint == old.ImageEndpoint {
+		cfg.ImageKey = old.ImageKey
 	}
-	for _, raw := range ids {
-		id := strings.TrimSpace(raw)
-		if modelID.MatchString(id) {
-			result.Models = append(result.Models, modelOption{ID: id, Name: id, Efforts: result.Efforts})
-		}
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		return aiSettings{}, err
 	}
-	return result, nil
+	if err := writeAtomic(filepath.Join(s.root, "omnix.json"), raw); err != nil {
+		return aiSettings{}, errors.New("无法保存模型设置，请检查工作区写入权限")
+	}
+	_, view := cfg.resolve()
+	return view, nil
 }

@@ -1,10 +1,9 @@
-import { RanyeProvider, Button } from "@openvibekit/ranyeui";
+import { GlassProvider } from "@liquiduikit/react";
+import { Button } from "@/components/ui/button";
 import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import "katex/dist/katex.min.css";
 import styles from "@/styles.css?url";
-
-const workbenchAccent = "soot";
 
 export const Route = createRootRoute({
   head: () => ({
@@ -16,9 +15,9 @@ export const Route = createRootRoute({
   }),
   component: () => <Outlet />,
   shellComponent: ({ children }: { children: ReactNode }) => (
-    <html lang="zh-CN" data-ranye="light" data-ranye-accent={workbenchAccent}>
+    <html lang="zh-CN">
       <head><HeadContent /></head>
-      <body><RanyeProvider theme="light" accent={workbenchAccent} finish="raised">{children}</RanyeProvider><Scripts /></body>
+      <body><GlassProvider finish="frosted" refraction={0}>{children}</GlassProvider><Scripts /></body>
     </html>
   ),
   errorComponent: ({ error, reset }) => (

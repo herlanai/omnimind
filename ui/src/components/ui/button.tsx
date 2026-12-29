@@ -1,4 +1,4 @@
-import { Button as RanyeButton, type ButtonProps } from '@openvibekit/ranyeui'
+import { Button as LiquidButton, type ButtonProps } from '@liquiduikit/react'
 
 type StudioButtonProps = Omit<ButtonProps, 'variant' | 'size'> & {
   variant?: 'default' | 'outline' | 'ghost'
@@ -7,10 +7,10 @@ type StudioButtonProps = Omit<ButtonProps, 'variant' | 'size'> & {
 
 export function Button({ variant = 'default', size = 'default', ...props }: StudioButtonProps) {
   return (
-    <RanyeButton
+    <LiquidButton
       data-slot="button"
       data-size={size}
-      variant={variant === 'default' ? 'primary' : variant === 'outline' ? 'default' : 'ghost'}
+      variant={variant === 'default' ? 'primary' : variant === 'outline' ? 'glass' : 'ghost'}
       size={size === 'default' ? 'md' : 'sm'}
       {...props}
     />

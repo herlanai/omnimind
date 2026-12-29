@@ -1,21 +1,26 @@
 import type { Slide, SlideElement } from './studio'
 
 function bodyImages(body: string) {
-  return Array.from(body.matchAll(/^!\[([^\]\n]*)\]\((\/generated-media\/([a-f0-9]{24})\.(?:png|jpeg))\)[ \t]*$/gm))
+  const counts = new Map<string, number>()
+  return Array.from(body.matchAll(/^!\[([^\]\n]*)\]\((\/generated-media\/([a-f0-9]{24})\.(?:png|jpeg|svg))\)[ \t]*$/gm), match => {
+    const base = 'embedded-' + match[3]
+    const n = counts.get(base) ?? 0
+    counts.set(base, n + 1)
+    return { id: n ? base + '-' + n : base, url: match[2]!, raw: match[0], start: match.index }
+  })
 }
 
 export function slideElements(slide: Slide): SlideElement[] {
   const stored = new Map(slide.elements?.map((element) => [element.id, element]))
-  const imageMatches = new Map(bodyImages(slide.body).map((match) => [match[3], match]))
+  const imageMatches = bodyImages(slide.body)
   let body = slide.body
-  const generated = Array.from(imageMatches, ([id, match], index): SlideElement => {
-    body = body.replace(match[0], '')
-    const key = 'embedded-' + id
-    const columns = Math.min(imageMatches.size, 3)
-    const rows = Math.ceil(imageMatches.size / columns)
+  const generated = imageMatches.map(({ id, raw, url }, index): SlideElement => {
+    body = body.replace(raw, '')
+    const columns = Math.min(imageMatches.length, 3)
+    const rows = Math.ceil(imageMatches.length / columns)
     return {
-      id: key, kind: 'image', x: 6 + (index % columns) * (88 / columns), y: 43 + Math.floor(index / columns) * (45 / rows),
-      w: 85 / columns, h: 43 / rows, ...stored.get(key), value: match[2],
+      id, kind: 'image', x: 6 + (index % columns) * (88 / columns), y: 43 + Math.floor(index / columns) * (45 / rows),
+      w: 85 / columns, h: 43 / rows, ...stored.get(id), value: url,
     }
   })
   const cover = slide.layout === 'cover'
@@ -39,10 +44,18 @@ export function slideElements(slide: Slide): SlideElement[] {
 export function deleteSlideElement(slide: Slide, element: SlideElement): Partial<Slide> {
   const elements = (slide.elements ?? []).filter(({ id }) => id !== element.id)
   if (element.kind === 'title') return { elements, title: '' }
-  if (element.kind === 'body') return { elements, body: bodyImages(slide.body).map((match) => match[0]).join('\n\n') }
+  if (element.kind === 'body') return { elements, body: bodyImages(slide.body).map(image => image.raw).join('\n\n') }
   if (element.id.startsWith('embedded-')) {
-    const match = bodyImages(slide.body).find((item) => 'embedded-' + item[3] === element.id)
-    return { elements, body: match ? slide.body.replaceAll(match[0], '').trim() : slide.body }
+    const images = bodyImages(slide.body)
+    const match = images.find(item => item.id === element.id)
+    if (!match) return { elements }
+    const body = (slide.body.slice(0, match.start) + slide.body.slice(match.start + match.raw.length)).trim()
+    // Removing one occurrence shifts the IDs of later copies of this image.
+    const copies = images.filter(image => image.url === match.url)
+    return { body, elements: elements.map(el => {
+      const i = copies.findIndex(image => image.id === el.id)
+      return i > 0 && copies[i]!.start > match.start ? { ...el, id: copies[i - 1]!.id } : el
+    }) }
   }
   return { elements }
 }
@@ -50,7 +63,7 @@ export function deleteSlideElement(slide: Slide, element: SlideElement): Partial
 export function editSlideElement(slide: Slide, element: SlideElement, value: string): Partial<Slide> {
   if (element.kind === 'title') return { title: value.replace(/[\r\n]+/g, ' ') }
   if (element.kind === 'body') {
-    return { body: [value, ...bodyImages(slide.body).map((match) => match[0])].filter(Boolean).join('\n\n') }
+    return { body: [value, ...bodyImages(slide.body).map(image => image.raw)].filter(Boolean).join('\n\n') }
   }
   return moveSlideElement(slide, { ...element, value })
 }

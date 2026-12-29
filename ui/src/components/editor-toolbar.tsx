@@ -1,10 +1,10 @@
-import { Select } from '@openvibekit/ranyeui'
+import { Select } from '@/components/ui/liquid'
 import { useEffect, useRef } from 'react'
 import { type Editor, useEditorState } from '@tiptap/react'
 import { TextSelection } from '@tiptap/pm/state'
 import {
   Bold, ChevronDown, Code2, CodeXml, Ellipsis, Highlighter, ImagePlus, Italic, Link2,
-  List, ListOrdered, ListTodo, ListTree, Minus, Plus, Quote, Redo2, Search, Sigma,
+  List, ListOrdered, ListTodo, ListTree, MessageCircleQuestion, Minus, Plus, Quote, Redo2, Search, Sigma,
   Strikethrough, Table2, Undo2, type LucideIcon,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -29,7 +29,7 @@ type ToolbarProps = {
   hasCover: boolean
   onMode: (mode: ArticleMode) => void
   onPanel: (panel: EditorPanel) => void
-  onInsert: (type: 'link' | 'image' | 'math') => void
+  onInsert: (type: 'link' | 'image' | 'math' | 'question') => void
   onCover: () => void
 }
 
@@ -87,6 +87,7 @@ export function ArticleToolbar({ editor, disabled, mode, panel, hasCover, onMode
     { label: '无序列表', icon: List, run: () => editor?.chain().focus().toggleBulletList().run() },
     { label: '有序列表', icon: ListOrdered, run: () => editor?.chain().focus().toggleOrderedList().run() },
     { label: '任务清单', icon: ListTodo, run: () => editor?.chain().focus().toggleTaskList().run() },
+    { label: '互动问答', icon: MessageCircleQuestion, run: () => onInsert('question') },
     { label: '引用', icon: Quote, run: () => editor?.chain().focus().toggleBlockquote().run() },
     { label: '代码块', icon: Code2, run: () => editor?.chain().focus().toggleCodeBlock().run() },
     { label: '表格', icon: Table2, run: () => editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },

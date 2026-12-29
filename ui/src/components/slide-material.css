@@ -1,0 +1,27 @@
+.slide-material-target {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  width: 22px;
+  height: 22px;
+  border: 2px solid white;
+  border-radius: 50%;
+  background: var(--primary);
+  box-shadow: 0 2px 8px #0003, 0 0 0 5px color-mix(in srgb, var(--primary) 20%, transparent);
+}
+
+.slide-material-target::before, .slide-material-target::after {
+  content: '';
+  position: absolute;
+  inset: 8px 4px;
+  background: white;
+  border-radius: 1px;
+}
+.slide-material-target::after { transform: rotate(90deg); }
+
+.slide-editable:has(.slide-material-target),
+.slide-source:has(.slide-material-target) .slide-body-input {
+  outline: 2px dashed var(--primary);
+  outline-offset: 2px;
+}

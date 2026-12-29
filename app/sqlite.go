@@ -11,7 +11,7 @@ import (
 	"slices"
 	"time"
 
-	_ "modernc.org/sqlite"
+	_ "github.com/liustack/sqlite"
 )
 
 const studioSchema = `
@@ -48,15 +48,16 @@ func (s *Store) database() (*sql.DB, error) {
 	if s.db != nil {
 		return s.db, nil
 	}
-	path := filepath.Join(s.root, "workspace.sqlite")
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
-	if err != nil {
-		return nil, err
+	for _, name := range []string{"workspace.sqlite", "media.sqlite"} {
+		file, err := os.OpenFile(filepath.Join(s.root, name), os.O_CREATE|os.O_RDWR, 0600)
+		if err != nil {
+			return nil, err
+		}
+		if err := file.Close(); err != nil {
+			return nil, err
+		}
 	}
-	if err := file.Close(); err != nil {
-		return nil, err
-	}
-	db, err := sql.Open("sqlite", path)
+	db, err := sql.Open("sqlite", filepath.Join(s.root, "workspace.sqlite"))
 	if err != nil {
 		return nil, err
 	}
@@ -66,6 +67,7 @@ func (s *Store) database() (*sql.DB, error) {
 		return nil, fmt.Errorf("无法打开本地工作区：%w", err)
 	}
 	s.db = db
+	s.wakeMediaIndex()
 	return db, nil
 }
 
@@ -79,7 +81,12 @@ func (s *Store) close() {
 }
 
 func initializeSQLite(db *sql.DB, root string) error {
-	if _, err := db.Exec("PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL"); err != nil {
+	// Single connection, two files. Rollback journals allow SQLite to commit
+	// document edits and their material associations atomically across files.
+	if _, err := db.Exec("ATTACH DATABASE ? AS media", filepath.Join(root, "media.sqlite")); err != nil {
+		return err
+	}
+	if _, err := db.Exec("PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA main.journal_mode=DELETE; PRAGMA media.journal_mode=DELETE"); err != nil {
 		return err
 	}
 	tx, err := db.Begin()
@@ -91,26 +98,22 @@ func initializeSQLite(db *sql.DB, root string) error {
 	if err := tx.QueryRow("PRAGMA user_version").Scan(&schema); err != nil {
 		return err
 	}
-	if schema == 2 {
-		return tx.Commit()
-	}
-	if _, err := tx.Exec(mediaSchema); err != nil {
-		return err
-	}
-	if schema == 1 {
-		if err := backfillMedia(tx); err != nil {
-			return err
-		}
-		if _, err := tx.Exec("PRAGMA user_version=2"); err != nil {
-			return err
-		}
-		return tx.Commit()
-	}
-	if schema != 0 {
+	if schema > 3 {
 		return errors.New("当前应用不支持此工作区数据库版本")
 	}
-	if _, err := tx.Exec(studioSchema); err != nil {
+	if schema == 0 {
+		if _, err := tx.Exec(studioSchema); err != nil {
+			return err
+		}
+	}
+	if err := initializeMediaDB(tx, schema); err != nil {
 		return err
+	}
+	if _, err := tx.Exec("PRAGMA main.user_version=3"); err != nil {
+		return err
+	}
+	if schema != 0 {
+		return tx.Commit()
 	}
 	workspace := sampleWorkspace()
 	old, err := os.ReadFile(filepath.Join(root, "workspace.json"))
@@ -133,9 +136,6 @@ func initializeSQLite(db *sql.DB, root string) error {
 			}
 		}
 	}
-	if _, err := tx.Exec("PRAGMA user_version=2"); err != nil {
-		return err
-	}
 	return tx.Commit()
 }
 
@@ -152,7 +152,11 @@ func (s *Store) transaction(fn func(*sql.Tx) error) error {
 	if err := fn(tx); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.wakeMediaIndex()
+	return nil
 }
 
 func documentPayload(d Document) ([]byte, error) {

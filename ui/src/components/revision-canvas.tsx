@@ -1,4 +1,4 @@
-import { SegmentedControl } from '@openvibekit/ranyeui'
+import { SegmentedControl } from '@/components/ui/liquid'
 import { useMemo, useState } from 'react'
 import { diffLines } from 'diff'
 import { ArrowLeft, ArrowRight, Check, LoaderCircle, Sparkles, X } from 'lucide-react'

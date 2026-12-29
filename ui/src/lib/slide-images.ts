@@ -101,30 +101,3 @@ export async function rasterizeSlideImage(source: string) {
     return
   }
 }
-
-export async function importSlideImage(file: File, project?: string) {
-  if (file.size > 20 << 20 || !/^image\/(png|jpeg|webp|gif)$/.test(file.type)) {
-    throw new Error('请选择 20 MB 以内的 PNG、JPEG、WebP 或 GIF 图片')
-  }
-  const bitmap = await createImageBitmap(file)
-  try {
-    const scale = Math.min(1, 1100 / bitmap.width, 800 / bitmap.height)
-    const canvas = document.createElement('canvas')
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale))
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale))
-    const context = canvas.getContext('2d')
-    if (!context) throw new Error('无法读取图片')
-    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-    let data = canvas.toDataURL(file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png')
-    if (data.length > 1370000) {
-      data = canvas.toDataURL('image/jpeg', .88)
-    }
-    const { stagedRequest } = await import('./export')
-    const content = data.split(',')[1]
-    if (project) {
-      const asset = await stagedRequest<{ url: string }>('media.add', { project, name: file.name, content })
-      return asset.url
-    }
-    return await stagedRequest<string>('media.import', { content })
-  } finally { bitmap.close() }
-}

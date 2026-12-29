@@ -22,18 +22,37 @@ import (
 	_ "image/gif"
 )
 
-const mediaSchema = `CREATE TABLE IF NOT EXISTS project_media (
-	project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+const mediaSchema = `CREATE TABLE IF NOT EXISTS media.project_media (
+	project_id TEXT NOT NULL,
 	url TEXT NOT NULL,
 	name TEXT NOT NULL,
+	PRIMARY KEY (project_id, url)
+);
+CREATE TABLE IF NOT EXISTS media.removed_project_media (
+	project_id TEXT NOT NULL,
+	url TEXT NOT NULL,
 	PRIMARY KEY (project_id, url)
 );`
 
 var localMedia = regexp.MustCompile(`/generated-media/[a-f0-9]{24}\.(?:png|jpeg|svg)`)
 
 type material struct {
-	URL  string `json:"url"`
-	Name string `json:"name"`
+	URL           string `json:"url"`
+	Name          string `json:"name"`
+	convertedFrom string
+}
+
+type mediaSource struct {
+	Project     string `json:"project"`
+	ProjectName string `json:"projectName"`
+	Name        string `json:"name"`
+}
+
+type sharedMaterial struct {
+	mediaProperties
+	URL     string        `json:"url"`
+	Name    string        `json:"name"`
+	Sources []mediaSource `json:"sources"`
 }
 
 type mediaRequest struct {
@@ -45,12 +64,47 @@ type mediaRequest struct {
 }
 
 func putMaterial(tx *sql.Tx, project string, item material) error {
-	_, err := tx.Exec(`INSERT OR IGNORE INTO project_media(project_id,url,name) VALUES(?,?,?)`, project, item.URL, item.Name)
+	// Explicit imports may restore a previously removed library entry.
+	if _, err := tx.Exec("DELETE FROM media.removed_project_media WHERE project_id=? AND url=?", project, item.URL); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`INSERT OR IGNORE INTO media.project_media(project_id,url,name) VALUES(?,?,?)`, project, item.URL, item.Name)
+	if err == nil && item.convertedFrom != "" {
+		_, err = tx.Exec("UPDATE media.media_index SET format=? WHERE url=?", item.convertedFrom, item.URL)
+	}
 	return err
 }
 
 func (s *Store) registerMaterial(project string, item material) error {
 	return s.transaction(func(tx *sql.Tx) error { return putMaterial(tx, project, item) })
+}
+
+type deleteMediaRequest struct {
+	Project string `json:"project"`
+	URL     string `json:"url"`
+}
+
+func (s *Store) deleteMedia(ctx context.Context, in deleteMediaRequest) (bool, error) {
+	if strings.TrimSpace(in.Project) == "" || in.URL == "" || localMedia.FindString(in.URL) != in.URL {
+		return false, errors.New("请选择项目中的有效图片")
+	}
+	// Only the library entry belongs to the project. The original file may
+	// still be used by works, earlier revisions, or other projects.
+	var deleted bool
+	err := s.transaction(func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, "DELETE FROM media.project_media WHERE project_id=? AND url=?", in.Project, in.URL)
+		if err != nil {
+			return err
+		}
+		rows, err := result.RowsAffected()
+		if err != nil || rows == 0 {
+			return err
+		}
+		deleted = true
+		_, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO media.removed_project_media(project_id,url) VALUES(?,?)", in.Project, in.URL)
+		return err
+	})
+	return deleted && err == nil, err
 }
 
 func (s *Store) listMedia(ctx context.Context, in mediaRequest) ([]material, error) {
@@ -59,7 +113,7 @@ func (s *Store) listMedia(ctx context.Context, in mediaRequest) ([]material, err
 	if err != nil {
 		return nil, err
 	}
-	rows, err := db.QueryContext(ctx, `SELECT url,name FROM project_media WHERE project_id=? ORDER BY rowid DESC`, in.Project)
+	rows, err := db.QueryContext(ctx, `SELECT url,name FROM media.project_media WHERE project_id=? ORDER BY rowid DESC`, in.Project)
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +131,14 @@ func (s *Store) listMedia(ctx context.Context, in mediaRequest) ([]material, err
 func trackDocumentMedia(tx *sql.Tx, project string, content []byte) error {
 	for _, match := range localMedia.FindAll(content, -1) {
 		url := string(match)
-		if err := putMaterial(tx, project, material{URL: url, Name: "作品图片"}); err != nil {
+		// Keep a reused image searchable by its original name in the new project.
+		// Saves and restores must not undo an explicit library removal.
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO media.project_media(project_id,url,name)
+			SELECT ?,?, COALESCE((SELECT name FROM media.project_media
+				WHERE url=? AND name NOT IN ('','作品图片','导入图片') ORDER BY rowid DESC LIMIT 1),'作品图片')
+			WHERE NOT EXISTS (
+				SELECT 1 FROM media.removed_project_media WHERE project_id=? AND url=?
+			)`, project, url, url, project, url); err != nil {
 			return err
 		}
 	}
@@ -151,7 +212,7 @@ func (s *Store) storeMaterial(name string, data []byte) (material, error) {
 	if len(data) == 0 || len(data) > maxGeneratedImage {
 		return material{}, errors.New("图片为空或超过 24 MB")
 	}
-	var src string
+	var src, convertedFrom string
 	if prefix := bytes.TrimSpace(data); bytes.HasPrefix(prefix, []byte("<svg")) || bytes.HasPrefix(prefix, []byte("<?xml")) || strings.EqualFold(path.Ext(name), ".svg") {
 		svg, err := sanitizeMaterialSVG(data)
 		if err != nil {
@@ -167,6 +228,7 @@ func (s *Store) storeMaterial(name string, data []byte) (material, error) {
 			return material{}, errors.New("图片格式或尺寸不受支持")
 		}
 		if format != "png" && format != "jpeg" {
+			convertedFrom = strings.ToUpper(format)
 			decoded, _, err := image.Decode(bytes.NewReader(data))
 			if err != nil {
 				return material{}, err
@@ -189,7 +251,7 @@ func (s *Store) storeMaterial(name string, data []byte) (material, error) {
 	if runes := []rune(name); len(runes) > 180 {
 		name = string(runes[:180])
 	}
-	return material{URL: src, Name: name}, nil
+	return material{URL: src, Name: name, convertedFrom: convertedFrom}, nil
 }
 
 func publicImageAddress(ip netip.Addr) bool {

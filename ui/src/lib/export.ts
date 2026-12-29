@@ -1,18 +1,27 @@
-import { portableArticle } from './article-export'
+import { portableArticle, standaloneArticle, type Publication } from './article-export'
 import { slideBodyHTML, slideTextRuns, slideTitleHTML } from './slide-markdown'
 import { rasterizeSlideImage } from './slide-images'
 import { slideElements } from './slide-layout'
 import { docTitle, rpc, themes, type Doc } from './studio'
 
-export async function copyArticle(doc: Doc, desktop: boolean, layoutID = 'original') {
-  const content = portableArticle(doc, layoutID)
-  const plain = '# ' + docTitle(doc) + '\n\n' + doc.body
-  if (desktop) return stagedRequest<boolean>('export.copy', { content: await content, plain })
+export async function copyArticleText(text: string, desktop: boolean) {
+  if (desktop) {
+    const holder = document.createElement('span')
+    holder.textContent = text
+    return stagedRequest<boolean>('export.copy', { content: holder.outerHTML, plain: text })
+  }
+  await navigator.clipboard.writeText(text)
+  return true
+}
+
+export async function copyArticle(doc: Doc, desktop: boolean, layoutID = 'original', options?: Publication) {
+  const plain = (options?.includeHeading === false ? '' : '# ' + docTitle(doc) + '\n\n') + doc.body
+  if (desktop) return stagedRequest<boolean>('export.copy', { content: await portableArticle(doc, layoutID, options), plain })
   if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
     throw new Error('当前环境不支持富文本剪贴板')
   }
   await navigator.clipboard.write([new ClipboardItem({
-    'text/html': content.then(html => new Blob([html], { type: 'text/html' })),
+    'text/html': portableArticle(doc, layoutID, options).then(html => new Blob([html], { type: 'text/html' })),
     'text/plain': new Blob([plain], { type: 'text/plain' }),
   })])
   return true
@@ -47,7 +56,7 @@ async function buildDeck(doc: Doc) {
           const w = image.width * scale
           const h = image.height * scale
           slide.addImage({ data: image.data, x: box.x + (box.w - w) / 2, y: box.y + (box.h - h) / 2, w, h,
-            altText: element.id.startsWith('embedded-') ? 'Codex 生成的图片' : '幻灯片图片' })
+            altText: element.id.startsWith('embedded-') ? '生成的图片' : '幻灯片图片' })
         }
         continue
       }
@@ -100,11 +109,11 @@ async function buildDeck(doc: Doc) {
   return await file.write({ outputType: 'base64', compression: true }) as string
 }
 
-export async function exportDoc(doc: Doc, format: 'md' | 'html' | 'pptx', desktop: boolean, layoutID = 'original') {
+export async function exportDoc(doc: Doc, format: 'md' | 'html' | 'pptx', desktop: boolean, layoutID = 'original', options?: Publication) {
   const name = docTitle(doc)
   const content = format === 'pptx' ? await buildDeck(doc) : format === 'md'
     ? '# ' + name + '\n\n' + doc.body + '\n'
-    : '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><body>' + await portableArticle(doc, layoutID) + '</body></html>'
+    : await standaloneArticle(doc, layoutID, options)
   if (desktop) return stagedRequest<boolean>('export.save', { name, format, content })
   const data = format === 'pptx' ? Uint8Array.from(atob(content), (character) => character.charCodeAt(0)) : content
   const mime = format === 'pptx' ? 'application/vnd.openxmlformats-officedocument.presentationml.presentation'

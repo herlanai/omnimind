@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -67,9 +66,10 @@ type Workspace struct {
 }
 
 type Store struct {
-	mu   sync.Mutex
-	root string
-	db   *sql.DB
+	mu        sync.Mutex
+	root      string
+	db        *sql.DB
+	mediaWake chan struct{}
 }
 
 func identifier() string {
@@ -146,23 +146,4 @@ func (s *Store) createDocument(projectID, kind string) (Document, error) {
 		return insertDocument(tx, projectID, document, "initial")
 	})
 	return document, err
-}
-
-func (s *Store) agentDirectory(project string) (string, error) {
-	db, err := s.database()
-	if err != nil {
-		return "", err
-	}
-	var exists int
-	if err := db.QueryRow("SELECT 1 FROM projects WHERE id = ?", project).Scan(&exists); err != nil {
-		return "", err
-	}
-	if project == "" || project == "." || project == ".." || filepath.Base(project) != project {
-		return "", errors.New("无效的项目")
-	}
-	dir := filepath.Join(s.root, "projects", project)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return "", fmt.Errorf("创建项目目录失败: %w", err)
-	}
-	return dir, nil
 }

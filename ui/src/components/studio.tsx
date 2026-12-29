@@ -1,30 +1,31 @@
-import { Surface, Toast, Spinner, Select } from '@openvibekit/ranyeui'
-import { preference, remember } from './model-controls'
+import { Surface, Toast, Spinner } from '@/components/ui/liquid'
+import { ModelSettings } from './model-controls'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import {
-  ArrowDownToLine, ArrowRight, Check, ChevronDown, ChevronRight, CloudOff, ExternalLink,
+  ArrowDownToLine, ArrowRight, Check, ChevronDown, ChevronRight, CloudOff,
   Eye, FileText, Folder, FolderOpen, History, Images, LayoutTemplate, LoaderCircle, PanelLeft, Upload,
   Plus, Presentation, Search, Settings2, Sparkles,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { ArticleEditor, type ArticleMode } from './editor'
+import { ArticleEditor, type ArticleEditorHandle, type ArticleMode } from './editor'
 import { Dialog } from './dialog'
+import { DocumentList } from './document-list'
 import { PanelResizeHandle, storedPanelWidth } from './panel-resize-handle'
-import { MediaLibrary } from './media-library'
-import { addLocalMaterial, addRemoteMaterial, droppedImageURL, droppedMaterial } from '@/lib/media'
-import { SlideEditor } from './slides'
+import { MediaImport, MediaLibrary } from './media-library'
+import { addLocalMaterial, addRemoteMaterial, droppedImageURL, hasMaterial } from '@/lib/media'
+import { SlideEditor, type SlideEditorHandle } from './slides'
 import { PresentationPlayer } from './presentation'
 import { RevisionCanvas } from './revision-canvas'
 import { VersionHistory } from './versions'
 import { Assistant, type Ask } from './assistant'
-import { articleHTML, articleLayouts } from '@/lib/article-export'
-import { copyArticle, exportDoc, stagedRequest } from '@/lib/export'
+import { ArticleExport } from './article-export'
+import { exportDoc, stagedRequest } from '@/lib/export'
 import { liveProposal, watchAgent } from '@/lib/agent'
 import { revisionBase, type Revision } from '@/lib/revision'
-import { docTitle, DraftQueue, rpc, themes, type Agent, type Doc, type Kind, type Message, type Project, type Workbench } from '@/lib/studio'
+import { docTitle, DraftQueue, rpc, themes, type Doc, type Kind, type Message, type Project, type Workbench } from '@/lib/studio'
 
-type ModalName = 'create' | 'project' | 'search' | 'theme' | 'export' | 'settings' | 'versions'
+type ModalName = 'create' | 'project' | 'search' | 'theme' | 'export' | 'settings' | 'versions' | 'media'
 type SaveStatus = { state: 'saving' | 'saved' | 'error'; message?: string }
 type Selection = { project: string; doc: string }
 type MarkdownImport = { project: string; document: Doc; warnings: string[] }
@@ -33,9 +34,7 @@ function errorMessage(error: unknown) { return error instanceof Error ? error.me
 
 export function Studio() {
   const [data, setData] = useState<Workbench>()
-  const [preferredAgent, setPreferredAgent] = useState(() => preference('agent'))
-  const defaultAgent = data?.agents.find(item => item.available && item.id === preferredAgent)
-    ?? data?.agents.find(item => item.available)
+  const [imageSettings, setImageSettings] = useState(false)
   const [initialError, setInitialError] = useState('')
   const [current, setCurrent] = useState<Selection>({ project: '', doc: '' })
   const activeDocument = useRef(current.doc)
@@ -44,7 +43,10 @@ export function Studio() {
   const [sidebarWidth, setSidebarWidth] = useState(() => storedPanelWidth('sidebar'))
   const [assistantWidth, setAssistantWidth] = useState(() => storedPanelWidth('assistant'))
   const [showMedia, setShowMedia] = useState(false)
+  const articleEditor = useRef<ArticleEditorHandle>(null)
+  const slideEditor = useRef<SlideEditorHandle>(null)
   const [mediaRefresh, setMediaRefresh] = useState(0)
+  const newReferences = useRef(new Set<string>())
   const importing = useRef(false)
   const checkingOpen = useRef(false)
   const openTarget = useRef('')
@@ -55,8 +57,6 @@ export function Studio() {
   const [selection, setSelection] = useState('')
   const [modal, setModal] = useState<ModalName | null>(null)
   const [search, setSearch] = useState('')
-  const [articleLayout, setArticleLayout] = useState('original')
-  const [compactHTML, setCompactHTML] = useState(false)
   const [exportError, setExportError] = useState('')
   const [notice, setNotice] = useState('')
   const [working, setWorking] = useState(false)
@@ -71,8 +71,10 @@ export function Studio() {
   const dataRef = useRef<Workbench | undefined>(undefined)
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const drafts = useRef<DraftQueue | undefined>(undefined)
-  if (!drafts.current) drafts.current = new DraftQueue((id, state, error) =>
-    setSaving((previous) => ({ ...previous, [id]: { state, message: error ? errorMessage(error) : undefined } })))
+  if (!drafts.current) drafts.current = new DraftQueue((id, state, error) => {
+    setSaving((previous) => ({ ...previous, [id]: { state, message: error ? errorMessage(error) : undefined } }))
+    if (state === 'saved' && newReferences.current.delete(id)) setMediaRefresh(value => value + 1)
+  })
   const saveQueue = drafts.current
   const project = data?.projects.find((p) => p.id === current.project)
   const doc = project?.documents.find((d) => d.id === current.doc)
@@ -148,11 +150,21 @@ export function Studio() {
   useEffect(() => {
     function over(event: DragEvent) {
       const transfer = event.dataTransfer
+      if (transfer && hasMaterial(transfer)) {
+        if (!event.defaultPrevented) transfer.dropEffect = 'none'
+        return
+      }
       if (transfer?.types.includes('Files') || transfer?.types.includes('text/html')) event.preventDefault()
     }
     async function drop(event: DragEvent) {
       const transfer = event.dataTransfer
-      if (!transfer || event.defaultPrevented || !openTarget.current || droppedMaterial(transfer)) return
+      if (!transfer || event.defaultPrevented) return
+      if (hasMaterial(transfer)) {
+        // Never navigate to a material URL or paste it into unrelated inputs.
+        event.preventDefault()
+        return
+      }
+      if (!openTarget.current) return
       const files = Array.from(transfer.files).filter((file) => file.type.startsWith('image/'))
       const external = files.length ? '' : droppedImageURL(transfer)
       if (!files.length && !external) return
@@ -199,6 +211,7 @@ export function Studio() {
   useEffect(() => {
     function keys(event: KeyboardEvent) {
       if (!event.metaKey && !event.ctrlKey) return
+      if (event.target instanceof Element && event.target.closest('dialog')) return
       if (event.key.toLowerCase() === 'k') {
         event.preventDefault()
         setSearch('')
@@ -234,6 +247,7 @@ export function Studio() {
     setConversations((value) => ({ ...value, [id]: { more: !!value[id]?.more, loading: true } }))
     try {
       const page = await rpc<{ messages: Message[]; more: boolean }>('document.messages', { project: projectId, id, before })
+      if (!dataRef.current?.projects.find(p => p.id === projectId)?.documents.some(d => d.id === id)) return
       updateDoc(projectId, id, (doc) => {
         const known = new Set(doc.messages.map((message) => message.id))
         return { ...doc, messages: [...page.messages.filter((message) => !known.has(message.id)), ...doc.messages] }
@@ -250,6 +264,16 @@ export function Studio() {
     if (!doc || !project || resolving || canvasRevision) return
     const current = dataRef.current?.projects.find((p) => p.id === project.id)?.documents.find((d) => d.id === doc.id)
     if (!current) return
+    const addedMedia = (text: string | undefined, previous: string) =>
+      text?.match(/\/generated-media\/[a-f0-9]{24}/g)?.some(url => !previous.includes(url))
+    if (addedMedia(patch.body, current.body) || patch.slides?.some((slide, i) => {
+      const previous = current.slides[i]
+      return slide !== previous && (addedMedia(slide.body, previous?.body ?? '') ||
+        slide.elements?.some(el => el.kind === 'image' && el.value?.startsWith('/generated-media/') &&
+          !previous?.elements?.some(old => old.value === el.value)))
+    })) {
+      newReferences.current.add(doc.id)
+    }
     const next = { ...current, ...patch, updated: new Date().toISOString() }
     updateDoc(project.id, doc.id, () => next)
     saveQueue.queue(project.id, next)
@@ -281,6 +305,25 @@ export function Studio() {
     finally { setWorking(false) }
   }
 
+  async function deleteDocument(projectId: string, id: string) {
+    if (pending?.doc === id || (resolving && id === activeDocument.current)) {
+      throw new Error('这份作品正在处理，请等任务结束后再删除。')
+    }
+    await saveQueue.remove(projectId, id)
+    const documents = dataRef.current?.projects.find(p => p.id === projectId)?.documents ?? []
+    const index = documents.findIndex(d => d.id === id)
+    updateData(value => ({ ...value, projects: value.projects.map(p => p.id === projectId
+      ? { ...p, documents: p.documents.filter(d => d.id !== id) } : p) }))
+    if (activeDocument.current === id && openTarget.current === projectId) {
+      select(projectId, documents[index + 1]?.id ?? documents[index - 1]?.id)
+    }
+    histories.current.delete(id)
+    newReferences.current.delete(id)
+    setConversations(value => { const next = { ...value }; delete next[id]; return next })
+    setSaving(value => { const next = { ...value }; delete next[id]; return next })
+    notify('作品已删除')
+  }
+
   async function send(ask: Ask) {
     if (!doc || !project || pending || resolving) return
     const key = { project: project.id, id: doc.id }
@@ -290,7 +333,7 @@ export function Studio() {
         id: 'stream', live: true, target, slide: slideIndex, text: '',
         base: target === 'selection' ? selection : revisionBase(doc, target, slideIndex),
       }
-      setPending({ project: project.id, doc: doc.id, ask, text: '', revision })
+      setPending({ project: project.id, doc: doc.id, ask, text: '', revision: ask.mode === 'edit' ? revision : undefined })
       await saveQueue.flush(doc.id)
       await stagedRequest('agent.run', { ...key, ...ask, selection, slide: slideIndex })
       const read = () => watchAgent(key, (frame) => setPending((current) => current?.doc === doc.id
@@ -355,6 +398,7 @@ export function Studio() {
       setSelectedRevision(undefined)
       setSlideIndex(0)
       setModal(null)
+      setMediaRefresh(value => value + 1)
       notify('已恢复版本')
     } catch (error) { notify(errorMessage(error)) }
     finally { setResolving(false) }
@@ -368,28 +412,20 @@ export function Studio() {
     setPlaying(true)
   }
 
-  async function refreshAgents() {
-    try {
-      const agents = await rpc<Agent[]>('agent.list')
-      updateData((value) => ({ ...value, agents }))
-      notify('已重新检测本地智能体')
-    } catch (error) { notify(errorMessage(error)) }
+  function showSettings(image = false) {
+    setNotice('')
+    setImageSettings(image)
+    setModal('settings')
   }
 
-  async function download(format: 'md' | 'html' | 'pptx' | 'copy') {
+  async function downloadDeck() {
     if (!doc || working) return
     setExportError('')
     setWorking(true)
     try {
-      const saved = format === 'copy' ? await copyArticle(doc, !!data?.desktop, articleLayout) : await exportDoc(doc, format, !!data?.desktop, articleLayout)
-      if (format === 'copy' && !saved) throw new Error('剪贴板写入失败')
-      if (saved) notify(format === 'copy' ? '已复制公众号排版' : '已导出作品')
-    } catch (error) {
-      setExportError(format === 'copy'
-        ? `无法复制公众号排版（${errorMessage(error)}）。可以保存排版 HTML，或从下方预览手动复制。`
-        : errorMessage(error))
-      if (format === 'copy') setCompactHTML(true)
-    } finally { setWorking(false) }
+      if (await exportDoc(doc, 'pptx', !!data?.desktop)) notify('已导出作品')
+    } catch (error) { setExportError(errorMessage(error)) }
+    finally { setWorking(false) }
   }
 
   if (!data) return <div className="loading-screen">
@@ -402,7 +438,7 @@ export function Studio() {
     .filter((d) => `${d.title} ${p.name} ${d.body} ${d.slides.map((page) => page.title + page.body).join(' ')}`.toLowerCase().includes(search.trim().toLowerCase()))
     .map((d) => ({ project: p, doc: d }))).slice(0, 30)
   const modalTitles: Record<ModalName, string> = {
-    create: '新建作品', project: '新建项目', search: '搜索作品', theme: '选择版式', export: '导出作品', settings: '智能体设置', versions: '版本历史',
+    create: '新建作品', project: '新建项目', search: '搜索作品', theme: '选择版式', export: '导出作品', settings: '智能体设置', versions: '版本历史', media: '导入图片',
   }
 
   return <div className={`studio ${data.desktop ? 'native-window' : ''} ${sidebar ? '' : 'sidebar-hidden'} ${assistant ? 'with-assistant' : ''}`}
@@ -418,7 +454,7 @@ export function Studio() {
         aria-expanded={sidebar} aria-controls="project-sidebar"
         title={sidebar ? '收起项目侧栏' : '打开项目侧栏'}
         onClick={() => setSidebar((visible) => !visible)}><PanelLeft size={17} /></Button>
-      <div className="brand"><img className="brand-mark" src="/omnimind-icon.png" alt="" width={23} height={23} /><strong>omnimind</strong></div>
+      <div className="brand"><img className="brand-mark" src="/omnimind-icon.png" alt="" width={25} height={25} /><strong>omnimind</strong></div>
     </header>
     {sidebar && <Surface id="project-sidebar" className="sidebar" role="complementary" aria-label="项目导航">
       <div className="sidebar-actions">
@@ -436,24 +472,28 @@ export function Studio() {
               {active ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
               {active ? <FolderOpen size={17} /> : <Folder size={17} />}<span>{p.name}</span>
             </Button>
-            {active && <div className="document-list">
-              {p.documents.map((d) => <Button variant="ghost" size="sm" type="button" key={d.id} className={`document-row ${doc?.id === d.id ? 'current' : ''}`}
-                aria-current={doc?.id === d.id ? 'page' : undefined} title={docTitle(d)} onClick={() => select(p.id, d.id)}>
-                {d.kind === 'article' ? <FileText size={15} /> : <Presentation size={15} />}<span>{docTitle(d)}</span>
-              </Button>)}
-              {!p.documents.length && <Button variant="ghost" size="sm" type="button" className="document-row create-in-project" onClick={() => setModal('create')}><Plus size={14} /> 新建作品</Button>}
-            </div>}
+            {active && <DocumentList project={p} active={doc?.id}
+              onSelect={id => select(p.id, id)} onCreate={() => setModal('create')}
+              onDelete={id => deleteDocument(p.id, id)} />}
           </div>
         })}
         {project && <div className="sidebar-media">
-          <Button variant="ghost" size="sm" type="button" className="project-row" aria-expanded={showMedia} onClick={() => { setShowMedia((open) => !open); setMediaRefresh((value) => value + 1) }}>
-            {showMedia ? <ChevronDown size={13} /> : <ChevronRight size={13} />}<Images size={16} /><span>项目素材库</span>
-          </Button>
-          {showMedia && <MediaLibrary key={project.id + ':' + mediaRefresh} project={project.id} />}
+          <div className="media-heading">
+            <Button variant="ghost" size="sm" type="button" className="project-row" aria-expanded={showMedia} onClick={() => setShowMedia((open) => !open)}>
+              {showMedia ? <ChevronDown size={13} /> : <ChevronRight size={13} />}<Images size={16} /><span>项目素材库</span>
+            </Button>
+            <Button variant="ghost" size="icon" title="导入图片" aria-label="导入图片" aria-haspopup="dialog" onClick={() => setModal('media')}><Plus size={16} /></Button>
+          </div>
+          {showMedia && <MediaLibrary key={project.id} project={project.id} refresh={mediaRefresh} target={doc?.kind}
+            onInsert={doc && !isPreview && !resolving && !canvasRevision ? (item) => {
+              if (doc.kind === 'slides') {
+                if (!slideEditor.current?.insertImage(item)) notify('当前页无法插入图片，请检查编辑状态和元素数量')
+              } else if (!articleEditor.current?.insertImage(item)) notify('当前光标位置不适合插入图片，请在正文中重新选择位置')
+            } : undefined} />}
         </div>}
       </div>
       <div className="sidebar-footer">
-        <Button variant="ghost" size="sm" type="button" onClick={() => setModal('settings')}><Settings2 size={16} /> 智能体设置</Button>
+        <Button variant="ghost" size="sm" type="button" onClick={() => showSettings()}><Settings2 size={16} /> 智能体设置</Button>
       </div>
     </Surface>}
     {sidebar && <PanelResizeHandle panel="sidebar" panelId="project-sidebar" width={sidebarWidth} onWidth={setSidebarWidth} />}
@@ -467,7 +507,7 @@ export function Studio() {
             <Button variant="ghost" size="sm" aria-pressed={isPreview} onClick={() => { setSelection(''); setArticleMode(isPreview ? 'edit' : 'preview') }} title={isPreview ? '返回编辑' : '预览'}><Eye size={16} /><span>{isPreview ? '编辑' : '预览'}</span></Button>
             <Button variant="ghost" size="sm" disabled={!!pending && pending.doc === doc.id} onClick={showVersions} title="版本历史" aria-label="版本历史"><History size={16} /><span>版本</span></Button>
             <Button variant="ghost" size="sm" onClick={() => setModal('theme')} title="排版"><LayoutTemplate size={16} /><span>排版</span></Button>
-            <Button variant="outline" size="sm" className="export-button" onClick={() => { setCompactHTML(false); setExportError(''); setNotice(''); setModal('export') }}><ArrowDownToLine size={16} /> 导出</Button>
+            <Button variant="outline" size="sm" className="export-button" onClick={() => { setExportError(''); setNotice(''); setModal('export') }}><ArrowDownToLine size={16} /> 导出</Button>
           </>}
           {!assistant && <Button variant="ghost" size="icon" title="打开创作助手" aria-label="打开创作助手" onClick={() => setAssistant(true)}><Sparkles size={18} /></Button>}
         </div>
@@ -477,8 +517,8 @@ export function Studio() {
       <div className="editor-shell" hidden={!!canvasRevision}>
       {!doc ? <div className="empty-project"><img className="brand-mark" src="/omnimind-icon.png" alt="" width={44} height={44} /><h1>{project?.name || '工作空间'}</h1><p>{project ? '在这个项目中创建第一份作品。' : '创建项目来组织文章和演示文稿。'}</p><Button onClick={() => setModal(project ? 'create' : 'project')}><Plus size={16} /> {project ? '新建作品' : '新建项目'}</Button></div>
         : doc.kind === 'article'
-          ? <ArticleEditor key={doc.id} doc={doc} project={current.project} mode={articleMode} locked={resolving || !!canvasRevision} onChange={edit} onSelection={setSelection} onMode={(mode) => { setSelection(''); setArticleMode(mode) }} />
-          : <SlideEditor key={doc.id} doc={doc} project={current.project} preview={isPreview} locked={resolving || !!canvasRevision} index={slideIndex} onChange={edit} onIndex={setSlideIndex} onPresent={present} />}
+          ? <ArticleEditor ref={articleEditor} key={doc.id} doc={doc} project={current.project} mode={articleMode} locked={resolving || !!canvasRevision} onChange={edit} onSelection={setSelection} onMode={(mode) => { setSelection(''); setArticleMode(mode) }} />
+          : <SlideEditor ref={slideEditor} key={doc.id} doc={doc} project={current.project} preview={isPreview} locked={resolving || !!canvasRevision} index={slideIndex} onChange={edit} onIndex={setSlideIndex} onPresent={present} />}
       </div>
       <footer className="work-status">
         <span>{doc ? doc.kind === 'article' ? 'Markdown' : '演示文稿' : '项目工作空间'}</span>
@@ -488,16 +528,22 @@ export function Studio() {
           : status?.state === 'saving' ? <><LoaderCircle size={14} className="spinning" /> 保存中</> : <><Check size={14} /> 已保存到本机</>}</div>
       </footer>
     </Surface>
-    {assistant && <Assistant defaultAgent={defaultAgent} doc={doc} agents={data.agents} selection={selection} slide={slideIndex} pending={pending?.doc === doc?.id ? pending : undefined} stopping={stopping}
+    {assistant && <Assistant ai={data.ai} doc={doc} selection={selection} slide={slideIndex} pending={pending?.doc === doc?.id ? pending : undefined} stopping={stopping}
       busy={!!pending || resolving} reviewing={resolving} onSend={send} onStop={stop} onResolve={resolve}
       hasEarlier={!!doc && !!conversations[doc.id]?.more} loadingHistory={!!doc && !!conversations[doc.id]?.loading}
       onEarlier={() => { if (doc && project) void loadConversation(project.id, doc.id, doc.messages[0]?.id) }}
       onReview={setSelectedRevision} onClose={() => setAssistant(false)}
-      onSettings={() => setModal('settings')} onClearSelection={() => setSelection('')} />}
+      onSettings={showSettings} onClearSelection={() => setSelection('')} />}
     {assistant && <PanelResizeHandle panel="assistant" panelId="workbench-assistant" width={assistantWidth} onWidth={setAssistantWidth} />}
     {playing && doc?.kind === 'slides' && <PresentationPlayer doc={doc} initialIndex={slideIndex} desktop={data.desktop}
       onClose={(index) => { setSlideIndex(index); setPlaying(false) }} />}
     {modal && <Dialog key={modal} title={modalTitles[modal]} notice={notice} onClose={() => setModal(null)}>
+      {modal === 'media' && project && <MediaImport key={project.id} project={project.id} onImported={(items) => {
+        if (openTarget.current !== project.id) return
+        setShowMedia(true)
+        setModal(current => current === 'media' ? null : current)
+        notify(`已导入 ${items.length} 张图片`)
+      }} />}
       {modal === 'versions' && project && doc && <VersionHistory project={project.id} doc={doc}
         restoring={resolving || pending?.doc === doc.id} onRestore={restore} />}
       {modal === 'create' && <div className="modal-content choice-list">
@@ -523,42 +569,18 @@ export function Studio() {
           <span><strong>{theme.name}</strong><small>{theme.description}</small></span>{theme.id === doc.theme && <Check size={18} />}
         </Button>)}
       </div>}
-      {modal === 'export' && doc && <div className="modal-content choice-list">
-        {exportError && <p className="editor-form-error" role="alert">{exportError}</p>}
-        {doc.kind === 'article' ? <>
-          <label className="article-layout">公众号版式
-            <Select disabled={working} value={articleLayout} onChange={event => {
-              setArticleLayout(event.target.value)
-              setCompactHTML(true)
-              setExportError('')
-            }}>
-              {articleLayouts.map(layout => <option key={layout.id} value={layout.id}>{layout.name}</option>)}
-            </Select>
-          </label>
-          <Button variant="ghost" size="sm" type="button" disabled={working} onClick={() => download('copy')}><span className="choice-icon"><ExternalLink size={20} /></span><span><strong>复制公众号排版</strong><small>包含正文图片、封面和所选版式</small></span><ArrowRight size={16} /></Button>
-          <Button variant="ghost" size="sm" type="button" disabled={working} onClick={() => download('md')}><FileText size={19} /><span><strong>Markdown 文件</strong><small>.md</small></span><ArrowDownToLine size={16} /></Button>
-          <Button variant="ghost" size="sm" type="button" disabled={working} onClick={() => download('html')}><LayoutTemplate size={19} /><span><strong>保存公众号排版 HTML</strong><small>.html</small></span><ArrowDownToLine size={16} /></Button>
-          <Button size="sm" variant="ghost" onClick={() => setCompactHTML(!compactHTML)}>{compactHTML ? '收起排版预览' : '查看排版预览'}</Button>
-          {compactHTML && <div className="export-preview scrollbar" dangerouslySetInnerHTML={{ __html: articleHTML(doc, articleLayout) }} />}
-        </> : <Button variant="ghost" size="sm" type="button" disabled={working} onClick={() => download('pptx')}><span className="choice-icon"><Presentation size={21} /></span><span><strong>PowerPoint 文件</strong><small>.pptx · 可编辑</small></span><ArrowDownToLine size={16} /></Button>}
-      </div>}
-      {modal === 'settings' && <div className="modal-content">
-        <p className="modal-note">安装并登录 CLI 后，回到这里刷新检测。作品内容会通过所选 CLI 发送到已配置的模型服务。</p>
-        <fieldset className="agent-list">
-          <legend>默认智能体</legend>
-          {data.agents.map(item => <label key={item.id}>
-            <input type="radio" name="default-agent" value={item.id} disabled={!item.available}
-              checked={defaultAgent?.id === item.id} onChange={() => {
-                setPreferredAgent(item.id)
-                remember('agent', item.id)
-              }} />
-            <strong>{item.name}</strong>
-            <span><i className={`agent-dot ${item.available ? 'online' : ''}`} />
-              {item.available ? '已检测到' : item.editor ? '仅安装编辑器' : '未检测到'}</span>
-          </label>)}
-        </fieldset>
-        <Button variant="outline" onClick={refreshAgents}>重新检测</Button>
-      </div>}
+      {modal === 'export' && doc && project && (doc.kind === 'article'
+        ? <ArticleExport key={doc.id} doc={doc} project={project.id} desktop={data.desktop} notify={notify}
+            ai={data.ai} onSettingsSaved={ai => updateData(value => ({ ...value, ai }))} flush={() => saveQueue.flush(doc.id)} />
+        : <div className="modal-content choice-list">
+          {exportError && <p className="editor-form-error" role="alert">{exportError}</p>}
+          <Button variant="ghost" size="sm" type="button" disabled={working} onClick={downloadDeck}><span className="choice-icon"><Presentation size={21} /></span><span><strong>PowerPoint 文件</strong><small>.pptx · 可编辑</small></span><ArrowDownToLine size={16} /></Button>
+        </div>)}
+      {modal === 'settings' && <ModelSettings settings={data.ai} image={imageSettings} onSaved={ai => {
+        updateData(value => ({ ...value, ai }))
+        setModal(null)
+        notify('已保存 OmniX 设置')
+      }} />}
     </Dialog>}
     <Toast open={!!notice && !modal} duration={0} closeLabel="关闭提示"
       onOpenChange={(open) => { if (!open) setNotice('') }} className="studio-toast">{notice}</Toast>

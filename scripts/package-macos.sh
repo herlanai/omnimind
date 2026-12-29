@@ -11,7 +11,15 @@ version="$(node -p 'require("./package.json").version')"
 arch="$(go env GOARCH)"
 build="$PWD/build"
 staging="$(mktemp -d "$build/.package-XXXXXX")"
-trap 'rm -rf "$staging"' EXIT
+cleanup() {
+  # Keep the staging directory intact if the verification mount is busy.
+  if [[ -e "$staging/checked-volume/omnimind.app" ]]; then
+    echo "Check the mounted volume in $staging before removing it." >&2
+    return
+  fi
+  rm -rf "$staging"
+}
+trap cleanup EXIT
 # A replacement on case-insensitive APFS keeps the previous directory entry's casing.
 publish_archive() {
   local extension="$1"
@@ -72,10 +80,29 @@ publish_archive zip
 echo "Packaged $build/omnimind-$version-macos-$arch.zip"
 
 if [[ "${1:-}" == "--dmg" ]]; then
-  mkdir "$staging/disk"
-  ditto "$build/omnimind.app" "$staging/disk/omnimind.app"
-  ln -s /Applications "$staging/disk/Applications"
-  hdiutil create -volname omnimind -srcfolder "$staging/disk" -format UDZO -fs HFS+ "$staging/omnimind.dmg"
+  env_dir="$build/package-env"
+  if [[ ! -x "$env_dir/bin/python" ]]; then
+    python3 -m venv "$env_dir"
+  fi
+  python="$env_dir/bin/python"
+  if ! cmp -s scripts/dmg-requirements.txt "$env_dir/requirements.txt"; then
+    "$python" -m pip install --disable-pip-version-check -r scripts/dmg-requirements.txt
+    cp scripts/dmg-requirements.txt "$env_dir/requirements.txt"
+  fi
+  swift -module-cache-path "$staging/swift-cache" scripts/installer.swift "$staging" "$version" "$arch"
+  "$python" scripts/dmg.py "$staging"
   hdiutil verify "$staging/omnimind.dmg"
+  (
+    mount="$staging/checked-volume"
+    hdiutil attach -readonly -nobrowse -noverify -mountpoint "$mount" "$staging/omnimind.dmg"
+    trap 'hdiutil detach "$mount"' EXIT
+    "$python" scripts/dmg.py "$staging" "$mount"
+    test "$(readlink "$mount/Applications")" = /Applications
+    cmp "$build/omnimind.app/Contents/Resources/AppIcon.icns" "$mount/.VolumeIcon.icns"
+    cmp "$build/omnimind.app/Contents/MacOS/omnimind" "$mount/omnimind.app/Contents/MacOS/omnimind"
+    codesign --verify --strict --all-architectures "$mount/omnimind.app"
+  )
   publish_archive dmg
+  mv "$staging/preview.png" "$build/omnimind-$version-installer.png"
+  echo "Packaged $build/omnimind-$version-macos-$arch.dmg"
 fi

@@ -16,7 +16,7 @@
     "pretypecheck": "npm run generate:omniweb"
   },
   "dependencies": {
-    "@openvibekit/ranyeui": "file:vendor/openvibekit-ranyeui-0.3.0.tgz",
+    "@liquiduikit/react": "file:vendor/liquiduikit-react-0.1.0.tgz",
     "@tanstack/react-router": "1.170.40",
     "@tanstack/react-start": "1.168.59",
     "@tiptap/extension-highlight": "3.32.0",
