@@ -44,7 +44,7 @@ omnimind 是本机创作工作台。项目下可以保存 Markdown 文章、演�
 
 ## 开发与打包
 
-需要 Go 1.26.6+、Node.js 24+、macOS 与 Xcode Command Line Tools。OmniGo 依赖固定为 v0.1.20。TanStack Start 构建静态 SPA，OmniGo 的 WebView 和 OmniWeb 承载页面及 Go 服务。发布包运行时无需 Node.js。
+需要 Go 1.26.6+、Node.js 24+、macOS 与 Xcode Command Line Tools。OmniGo 依赖固定为 v0.2.0。TanStack Start 构建静态 SPA，OmniGo 的 WebView 和 OmniWeb 承载页面及 Go 服务。发布包运行时无需 Node.js。
 
 ```sh
 npm --prefix ui ci
